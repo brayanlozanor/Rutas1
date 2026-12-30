@@ -6,17 +6,17 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0f172a">
   <title>WiFiMex &middot; Antenas</title>
-  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20261229-v75">
+  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20261229-v76">
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="assets/css/style.css?v=20261229-v75">
-  <link rel="stylesheet" href="assets/css/sidebar-compact.css?v=20261229-v75">
-  <link rel="stylesheet" href="assets/css/antenna-form-modal.css?v=20261229-v75">
-  <link rel="stylesheet" href="assets/css/antenna-detail-modal.css?v=20261229-v75">
-  <link rel="stylesheet" href="assets/css/detail-view-toggle.css?v=20261229-v75">
-  <link rel="stylesheet" href="assets/css/inventory-pagination.css?v=20261229-v75">
-  <link rel="stylesheet" href="assets/css/tower-material-modal.css?v=20261229-v75">
-  <link id="netops-theme-pro-css" rel="stylesheet" href="assets/css/theme-pro.css?v=20261229-v75">
+  <link rel="stylesheet" href="assets/css/style.css?v=20261229-v76">
+  <link rel="stylesheet" href="assets/css/sidebar-compact.css?v=20261229-v76">
+  <link rel="stylesheet" href="assets/css/antenna-form-modal.css?v=20261229-v76">
+  <link rel="stylesheet" href="assets/css/antenna-detail-modal.css?v=20261229-v76">
+  <link rel="stylesheet" href="assets/css/detail-view-toggle.css?v=20261229-v76">
+  <link rel="stylesheet" href="assets/css/inventory-pagination.css?v=20261229-v76">
+  <link rel="stylesheet" href="assets/css/tower-material-modal.css?v=20261229-v76">
+  <link id="netops-theme-pro-css" rel="stylesheet" href="assets/css/theme-pro.css?v=20261229-v76">
   <script>try{var _u=JSON.parse(localStorage.getItem('user')||'{}');var _r=(_u.role||'').toLowerCase();document.documentElement.dataset.role=_r;document.documentElement.classList.add('no-sidebar-transition');if(_r!=='tecnico'&&!document.documentElement.classList.contains('is-technician-env')&&window.innerWidth>=769){var _b=JSON.parse(localStorage.getItem('netops_boot_ui_prefs_v1')||'null');var _uid=String(_u.id||_u.username||'');if(_b&&_b.uid===_uid&&_b.vars){var _rt=document.documentElement;_rt.classList.add('netops-desktop-theme');if(_b.fontScale)_rt.dataset.fontScale=_b.fontScale;if(_b.accent&&_b.accent!=='#0b6ef3')_rt.dataset.hasCustomAccent='1';for(var _k in _b.vars)_rt.style.setProperty(_k,_b.vars[_k]);}}}catch(e){}</script>
 </head>
 <body class="inventory-page antennas-page" onload="initAntenasPage()">
@@ -65,6 +65,6 @@
   <div class="mo" id="ant-detail-mo"><div class="md modal-wide"><div class="modal-head"><div><h2 id="ant-detail-title">Detalles</h2><p id="ant-detail-sub">Detalles pendientes de esta antena.</p></div><button class="btn bgh" onclick="CM('ant-detail-mo')">Cerrar</button></div><div class="entity-detail-kind-tabs" role="tablist"><button id="ant-detail-kind-physical" class="is-active" onclick="selectAntennaDetailKind('physical')">Detalles físicos</button><button id="ant-detail-kind-network" onclick="selectAntennaDetailKind('network')">Detalles de red</button></div><div class="modal-grid"><section><h3 id="ant-detail-form-title">Agregar detalle</h3><div id="ant-detail-links" class="relation-box"></div><div class="fi"><label>Este detalle corresponde a</label><select id="ant-detail-target"><option value="equipment">Esta antena</option></select><small class="field-help">Elige la antena o uno de sus nodos vinculados. En Planificar aparecerán como paradas separadas.</small></div><div class="fi"><label>Nombre cliente</label><input id="ant-detail-client" placeholder="Nombre del cliente"></div><div class="fi"><label>Detalle</label><textarea id="ant-detail-text" placeholder="¿Qué se va a revisar o cambiar?"></textarea></div><div class="fi"><label>Ubicación del detalle (opcional)</label><input id="ant-detail-location" class="mono" placeholder="17.273400 -98.788000 o link de Maps"></div><div class="modal-grid"><div class="fi"><label>Zona</label><select id="ant-detail-zone"></select></div><div class="fi"><label>Tipo de trabajo</label><select id="ant-detail-type"><option value="torre">Torre</option><option value="troncal">Troncal</option><option value="comunidad">Comunidad</option><option value="punto_venta">Punto de venta</option></select></div></div><div class="fi"><label>Prioridad</label><select id="ant-detail-priority"><option value="baja">Baja</option><option value="media" selected>Media</option><option value="alta">Alta</option><option value="muy_alta">Muy alta</option></select></div><button id="ant-detail-save-btn" class="btn bc bfu" onclick="saveAntennaDetail()">Guardar detalle</button></section><section><h3>Detalles registrados</h3><div id="ant-detail-list" class="detail-list"></div></section></div></div></div>
 
   <div class="nt" id="nt"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script><script src="assets/js/api.js?v=20261229-v75"></script><script src="assets/js/common.js?v=20261229-v75"></script><script src="assets/js/antenas.js?v=20261229-v75"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script><script src="assets/js/api.js?v=20261229-v76"></script><script src="assets/js/common.js?v=20261229-v76"></script><script src="assets/js/antenas.js?v=20261229-v76"></script>
 </body>
 </html>

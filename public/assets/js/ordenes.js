@@ -743,6 +743,23 @@ function initOrdenesPage() {
   if (Array.isArray(state.workOrders) && state.workOrders.length > 0) {
     renderWOs();
   }
+  if (typeof idbGetOfflineCache === 'function') {
+    idbGetOfflineCache('__netops_chat_read_compact_v1').then(entry => {
+      const data = entry?.data;
+      if (!data || typeof data !== 'object') return;
+      const mem = window._netOrderChatReadMem = window._netOrderChatReadMem || new Map();
+      let updated = false;
+      for (const [oid, val] of Object.entries(data)) {
+        const rMs = Number(val?.r) || 0;
+        const prev = mem.get(oid);
+        if (!prev || rMs > (prev.readAtMs || 0)) {
+          mem.set(oid, { readAtMs: rMs, seenIds: Array.isArray(val?.s) ? val.s : [] });
+          updated = true;
+        }
+      }
+      if (updated && Array.isArray(state.workOrders) && state.workOrders.length) renderWOs();
+    }).catch(() => {});
+  }
   loadDB({ showOverlay: false, preferCache: !requestedOrderCopyId }).then(() => {
     fillOrderSelects();
     renderOrderFilterMenus();
@@ -3448,10 +3465,33 @@ async function markWOViewedOnOpen(order) {
   if (order.detailKind !== 'network') return false;
   if (order.status === 'completada' || order.status === 'no_realizado') return false;
   const actor = getCurrentUser();
-  // Solo se registra la primera vista de cada usuario por ciclo (se reinicia al reabrir/reenviar)
+  const actorId = String(actor?.id || '').trim().toLowerCase();
+  const actorNames = [actor?.name, actor?.username].map(v => normalizeName(v || '')).filter(Boolean);
+  let latestMsgMs = Date.now();
+  if (Array.isArray(order.followUps)) {
+    for (const f of order.followUps) {
+      if (f && f.action === 'chat_message' && f.at) {
+        const t = new Date(f.at).getTime();
+        if (Number.isFinite(t) && t > latestMsgMs) latestMsgMs = t;
+      }
+    }
+  }
+  // Si ya había registro de visto en este ciclo, actualizar su marca si llegaron mensajes más recientes
   if (hasUserViewedOrderInCurrentCycle(order, actor)) {
     if (orderNeedsReviewDecision(order)) rememberPendingOrderReviewDecision(order.id);
-    return false;
+    const viewedItem = (Array.isArray(order.followUps) ? order.followUps : []).slice().reverse().find(item => {
+      if (String(item?.action || '').trim().toLowerCase() !== 'viewed') return false;
+      const itemId = String(item?.byId || item?.byUserId || '').trim().toLowerCase();
+      if (actorId && itemId) return actorId === itemId;
+      const itemName = normalizeName(item?.byName || item?.byUsername || '');
+      return !!itemName && actorNames.includes(itemName);
+    });
+    const lastViewMs = viewedItem?.at ? new Date(viewedItem.at).getTime() : 0;
+    const hasNewerMsg = (order.followUps || []).some(f => f && f.action === 'chat_message' && f.at && new Date(f.at).getTime() > lastViewMs);
+    if (!hasNewerMsg || !viewedItem) return false;
+    viewedItem.at = new Date(latestMsgMs).toISOString();
+    const auditStart = Array.isArray(state.auditLog) ? state.auditLog.length : 0;
+    return await saveRecordWithAudit('workOrders', order, auditStart);
   }
   const auditStart = Array.isArray(state.auditLog) ? state.auditLog.length : 0;
   appendOrderFollowUp(order, 'viewed', 'Visto');

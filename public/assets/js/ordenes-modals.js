@@ -2331,9 +2331,35 @@ function _orderChatReadStorageKeys(orderId, actor = getCurrentUser()) {
 function _readOrderChatState(orderId, actor = getCurrentUser()) {
   let readAtMs = 0;
   const seenIds = new Set();
-  for (const key of _orderChatReadStorageKeys(orderId, actor)) {
+  const cleanOrderId = String(orderId || '').trim();
+  const keys = _orderChatReadStorageKeys(orderId, actor);
+  const mem = typeof window !== 'undefined' ? (window._netOrderChatReadMem = window._netOrderChatReadMem || new Map()) : null;
+  if (mem) {
+    for (const k of keys) {
+      const m = mem.get(k);
+      if (m) {
+        if (Number(m.readAtMs) > readAtMs) readAtMs = Number(m.readAtMs);
+        if (Array.isArray(m.seenIds)) m.seenIds.forEach(id => seenIds.add(String(id)));
+      }
+    }
+    const mc = mem.get(cleanOrderId);
+    if (mc) {
+      if (Number(mc.readAtMs) > readAtMs) readAtMs = Number(mc.readAtMs);
+      if (Array.isArray(mc.seenIds)) mc.seenIds.forEach(id => seenIds.add(String(id)));
+    }
+  }
+  try {
+    const rawCompact = typeof localStorage !== 'undefined' ? localStorage.getItem('order_chat_read_compact_v1') : '';
+    if (rawCompact) {
+      const compact = JSON.parse(rawCompact);
+      const entry = compact && cleanOrderId ? compact[cleanOrderId] : null;
+      if (Number(entry?.r) > readAtMs) readAtMs = Number(entry.r);
+      if (Array.isArray(entry?.s)) entry.s.forEach(id => seenIds.add(String(id)));
+    }
+  } catch (e) { }
+  for (const key of keys) {
     let raw = '';
-    try { raw = localStorage.getItem(key) || ''; } catch (e) { raw = ''; }
+    try { raw = typeof localStorage !== 'undefined' ? (localStorage.getItem(key) || '') : ''; } catch (e) { raw = ''; }
     if (!raw) continue;
     if (raw.charCodeAt(0) === 123) {
       try {
@@ -2353,8 +2379,22 @@ function getOrderUnreadMessagesCount(order, actor = getCurrentUser()) {
   if (!order || order.detailKind !== 'network' || !Array.isArray(order.followUps)) return 0;
   const actorId = String(actor?.id || '').toLowerCase().trim();
   const actorUsername = String(actor?.username || '').toLowerCase().trim();
-  const actorName = normalizeName(actor?.name || actor?.username || '');
+  const actorName = typeof normalizeName === 'function' ? normalizeName(actor?.name || actor?.username || '') : String(actor?.name || actor?.username || '').toLowerCase().trim();
   const { readAtMs, seenIds } = _readOrderChatState(order.id, actor);
+  let serverViewedAtMs = 0;
+  for (const f of order.followUps) {
+    if (!f || String(f.action || '').trim().toLowerCase() !== 'viewed') continue;
+    const fId = String(f.byId || f.byUserId || '').toLowerCase().trim();
+    const fUser = String(f.byUsername || '').toLowerCase().trim();
+    const fName = typeof normalizeName === 'function' ? normalizeName(f.byName || '') : String(f.byName || '').toLowerCase().trim();
+    const matchesActor = (actorId && fId && actorId === fId)
+      || (actorUsername && fUser && actorUsername === fUser)
+      || (actorName && fName && actorName === fName);
+    if (!matchesActor) continue;
+    const vMs = f.at ? new Date(f.at).getTime() : 0;
+    if (Number.isFinite(vMs) && vMs > serverViewedAtMs) serverViewedAtMs = vMs;
+  }
+  const effectiveReadAtMs = Math.max(readAtMs || 0, serverViewedAtMs);
 
   return order.followUps.filter(f => {
     if (!f || f.action !== 'chat_message') return false;
@@ -2362,17 +2402,18 @@ function getOrderUnreadMessagesCount(order, actor = getCurrentUser()) {
     if (msgId && seenIds.has(msgId)) return false;
     const isMine = (actorId && f.byId && String(f.byId).toLowerCase().trim() === actorId)
       || (actorUsername && f.byUsername && String(f.byUsername).toLowerCase().trim() === actorUsername)
-      || (actorName && normalizeName(f.byName || '') === actorName);
+      || (actorName && (typeof normalizeName === 'function' ? normalizeName(f.byName || '') : String(f.byName || '').toLowerCase().trim()) === actorName);
     if (isMine) return false;
     const msgTime = f.at ? new Date(f.at).getTime() : 0;
-    return msgTime > readAtMs;
+    return msgTime > effectiveReadAtMs;
   }).length;
 }
 
 function markOrderChatAsRead(orderId, actor = getCurrentUser(), orderObj = null) {
   if (!orderId) return;
-  const order = orderObj || (typeof state !== 'undefined' && Array.isArray(state.workOrders) ? state.workOrders.find(w => w.id === orderId) : null);
-  const prev = _readOrderChatState(orderId, actor);
+  const cleanOrderId = String(orderId).trim();
+  const order = orderObj || (typeof state !== 'undefined' && Array.isArray(state.workOrders) ? state.workOrders.find(w => w.id === cleanOrderId) : null);
+  const prev = _readOrderChatState(cleanOrderId, actor);
   let maxMsgMs = Date.now();
   const seenIds = new Set(prev.seenIds);
   if (order && Array.isArray(order.followUps)) {
@@ -2383,17 +2424,53 @@ function markOrderChatAsRead(orderId, actor = getCurrentUser(), orderObj = null)
       if (Number.isFinite(ms) && ms > maxMsgMs) maxMsgMs = ms;
     }
   }
-  const payload = JSON.stringify({
-    readAtMs: Math.max(prev.readAtMs || 0, maxMsgMs),
-    seenIds: [...seenIds].slice(-120)
-  });
+  const nextReadAtMs = Math.max(prev.readAtMs || 0, maxMsgMs);
+  const recentIds = [...seenIds].slice(-120);
+  const keys = _orderChatReadStorageKeys(cleanOrderId, actor);
+  const mem = typeof window !== 'undefined' ? (window._netOrderChatReadMem = window._netOrderChatReadMem || new Map()) : null;
+  if (mem) {
+    const entry = { readAtMs: nextReadAtMs, seenIds: recentIds };
+    mem.set(cleanOrderId, entry);
+    keys.forEach(k => mem.set(k, entry));
+  }
+  const payload = JSON.stringify({ readAtMs: nextReadAtMs, seenIds: recentIds });
+  const compactWrite = () => {
+    if (typeof localStorage === 'undefined') return;
+    let compact = {};
+    try { compact = JSON.parse(localStorage.getItem('order_chat_read_compact_v1') || '{}') || {}; } catch (_) { compact = {}; }
+    compact[cleanOrderId] = { r: nextReadAtMs, s: recentIds.slice(-30) };
+    const entries = Object.entries(compact);
+    if (entries.length > 250) {
+      entries.sort((a, b) => (Number(b[1]?.r) || 0) - (Number(a[1]?.r) || 0));
+      compact = Object.fromEntries(entries.slice(0, 200));
+    }
+    const serialized = JSON.stringify(compact);
+    try {
+      localStorage.setItem('order_chat_read_compact_v1', serialized);
+    } catch (e) {
+      // Liberar caché GET antigua si localStorage llegó al límite de cuota
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith('netops_offcache_v1:') || k.startsWith('order_chat_read_'))) localStorage.removeItem(k);
+        }
+        localStorage.setItem('order_chat_read_compact_v1', serialized);
+      } catch (_) {}
+    }
+    if (typeof idbSetOfflineCache === 'function') {
+      void idbSetOfflineCache('__netops_chat_read_compact_v1', { savedAt: new Date().toISOString(), data: compact });
+    }
+  };
+  compactWrite();
   try {
-    for (const key of _orderChatReadStorageKeys(orderId, actor)) {
-      localStorage.setItem(key, payload);
+    if (typeof localStorage !== 'undefined') {
+      for (const key of keys) {
+        localStorage.setItem(key, payload);
+      }
     }
   } catch (e) { }
   try {
-    document.querySelectorAll(`tr[data-order-id="${orderId}"] .net-unread-chat-dot`).forEach(el => el.remove());
+    document.querySelectorAll(`tr[data-order-id="${cleanOrderId}"] .net-unread-chat-dot`).forEach(el => el.remove());
   } catch (e) { }
 }
 
@@ -2634,12 +2711,15 @@ function toggleOrderFullDetails(button) {
 async function openOrderTechnicianReport(orderId) {
   let order = await loadNotificationOrder(orderId);
   if (!order) return;
+  const currentActor = typeof getCurrentUser === 'function' ? getCurrentUser() : {};
+  if (typeof markOrderChatAsRead === 'function') {
+    markOrderChatAsRead(order.id, currentActor, order);
+  }
   if (typeof markNotificationReadByOrderId === 'function') {
     markNotificationReadByOrderId(orderId);
   }
   await markWOViewedOnOpen(order);
   order = (state.workOrders || []).find(item => item.id === orderId && !item.deletedAt) || order;
-  const currentActor = typeof getCurrentUser === 'function' ? getCurrentUser() : {};
   if (typeof markOrderChatAsRead === 'function') {
     markOrderChatAsRead(order.id, currentActor, order);
   }

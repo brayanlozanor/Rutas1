@@ -1015,6 +1015,18 @@ function makeD1Shim(sqlite) {
   chatSandbox.markOrderChatAsRead(futureMsgOrder.id, chatSandbox.getCurrentUser(), futureMsgOrder);
   assert.strictEqual(chatSandbox.getOrderUnreadMessagesCount(futureMsgOrder), 0, 'After opening chat, unread count must be 0 even if message timestamp was ahead of device clock');
 
+  // Verify unread count also respects server-side followUps action:'viewed' when localStorage is cleared/updated
+  chatReadStore.clear();
+  const viewedServerOrder = {
+    id: 'wo-chat-server-view-1',
+    detailKind: 'network',
+    followUps: [
+      { id: 'f-sv-1', action: 'chat_message', byId: 'u-att-1', byName: 'Atencion', at: '2026-12-30T10:00:00.000Z', note: 'Msg 1' },
+      { action: 'viewed', byId: 'u-sop-1', byName: 'Soporte Uno', at: '2026-12-30T10:05:00.000Z' }
+    ]
+  };
+  assert.strictEqual(chatSandbox.getOrderUnreadMessagesCount(viewedServerOrder), 0, 'Server viewed timestamp must clear unread badges across updates/devices');
+
   // 19. Detalles de red -> detalle_modem_red (min priority media + live read-only mirror in Residenciales/Detalles + chat redirect only)
   assert.ok(ordenesSrc.includes("['detalle_modem_red', 'Detalle de módem']"), 'ORDER_CATEGORIES_BY_KIND.network must include detalle_modem_red');
   assert.ok(ordenesHtml.includes(`v=${versionJson.assetTag}`) && mapaHtml.includes(`v=${versionJson.assetTag}`) && swSrc.includes(versionJson.staticCache), `Asset cache buster and Service Worker must match ${versionJson.assetTag}`);
