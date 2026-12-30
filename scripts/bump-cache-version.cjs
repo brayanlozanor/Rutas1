@@ -6,6 +6,7 @@ const publicDir = path.join(root, 'public');
 const swPath = path.join(publicDir, 'sw.js');
 const versionJsonPath = path.join(publicDir, 'version.json');
 const apiJsPath = path.join(publicDir, 'assets', 'js', 'api.js');
+const commonJsPath = path.join(publicDir, 'assets', 'js', 'common.js');
 
 function parseArgs(argv) {
   let setNumber = null;
@@ -52,10 +53,16 @@ function main() {
     }
   }
 
-  // 3. Update public/assets/js/api.js APP_VERSION
+  // 3. Update public/assets/js/api.js APP_VERSION and common.js dynamic loader tags
   const apiText = fs.readFileSync(apiJsPath, 'utf8');
   const nextApi = apiText.replace(/const APP_VERSION\s*=\s*['"][^'"]+['"];/, `const APP_VERSION = '${appVersion}';`);
   if (nextApi !== apiText) fs.writeFileSync(apiJsPath, nextApi, 'utf8');
+
+  const commonText = fs.readFileSync(commonJsPath, 'utf8');
+  const nextCommon = commonText
+    .replace(/const NETOPS_THEME_PRO_VERSION\s*=\s*['"][^'"]+['"];/, `const NETOPS_THEME_PRO_VERSION = '${assetTag}';`)
+    .replace(/const NETOPS_PERFIL_JS_VERSION\s*=\s*['"][^'"]+['"];/, `const NETOPS_PERFIL_JS_VERSION = '${assetTag}';`);
+  if (nextCommon !== commonText) fs.writeFileSync(commonJsPath, nextCommon, 'utf8');
 
   // 4. Update public/version.json
   fs.writeFileSync(versionJsonPath, JSON.stringify({

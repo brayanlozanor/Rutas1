@@ -7348,8 +7348,8 @@ body.orders-page[data-detail-kind="network"] .order-detail-tabs { display: none 
     border-bottom: 1px solid rgba(2, 132, 199, 0.32) !important;
   }
   .orders-page .order-table tbody tr.order-row-selected > td:first-child {
-    border-left: 0 !important;
-    box-shadow: inset 4px 0 0 #0284c7 !important;
+    border-left: 4px solid #0284c7 !important;
+    box-shadow: none !important;
   }
   .orders-page .order-table tbody tr.order-row-selected > td:last-child {
     border-right: 0 !important;
@@ -7360,7 +7360,8 @@ body.orders-page[data-detail-kind="network"] .order-detail-tabs { display: none 
     border-bottom: 1px solid rgba(245, 158, 11, 0.45) !important;
   }
   .orders-page .order-table tbody tr.order-row-selected.order-row-action-required > td:first-child {
-    box-shadow: inset 4px 0 0 #d97706 !important;
+    border-left: 4px solid #d97706 !important;
+    box-shadow: none !important;
   }
 }
 

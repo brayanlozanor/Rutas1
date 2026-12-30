@@ -34,6 +34,7 @@ assert.ok(workerSrc.includes("url.pathname === '/usuarios.html'"), 'legacy usuar
 assert.ok(manifestJson.short_name === 'WiFiMex' && Array.isArray(manifestJson.icons), 'PWA manifest invalid');
 assert.ok(versionJson.version && versionJson.version.startsWith('v2026.12.29-v'), 'version.json must include unified asset release tag');
 assert.ok(apiSrc.includes(`const APP_VERSION = '${versionJson.version}'`), 'api.js APP_VERSION must match version.json');
+assert.ok(commonSrc.includes(`const NETOPS_THEME_PRO_VERSION = '${versionJson.assetTag}'`) && commonSrc.includes(`const NETOPS_PERFIL_JS_VERSION = '${versionJson.assetTag}'`), 'common.js dynamic loader tags must match version.json assetTag');
 assert.ok(!antenasHtml.includes('unpkg.com/leaflet'), 'antenas.html should use unified cdnjs leaflet');
 
 // 2. Worker auth & permissions
@@ -1792,6 +1793,28 @@ function makeD1Shim(sqlite) {
   });
   assert.strictEqual(renderedSheet.folio, 'DET-000123');
   assert.ok(canvasCalls.some(c => c[0] === 'fillText' && String(c[1]).includes('WiFi-MEX · Ficha de Servicio')));
+
+  // 26. Auto-heal missing D1 tables & columns automatically on deploy even when SKIP_RUNTIME_DDL=1
+  const missingFolioDb = new DatabaseSync(':memory:');
+  missingFolioDb.exec(fs.readFileSync(path.join(root, 'schema-relational-v3.sql'), 'utf8'));
+  missingFolioDb.exec('DROP TABLE residential_folios; DROP TABLE user_notifications; DROP TABLE login_rate_limits; DROP TABLE push_subscriptions;');
+  missingFolioDb.exec("INSERT INTO roles(id,code,name) VALUES (1,'administrador','Administrador')");
+  missingFolioDb.exec("INSERT INTO users(id,name,username,role_id,status,active) VALUES ('u-heal-1','Heal User','healuser',1,'activo',1)");
+  missingFolioDb.exec("INSERT INTO work_orders(id,title,category,detail_kind,priority,status,created_at) VALUES ('wo-res-heal-1','Inst','instalacion_residencial','residential','media','pendiente','2026-12-30T10:00:00.000Z')");
+  const missingFolioStmt = (sql, params = []) => ({
+    bind: (...values) => missingFolioStmt(sql, values),
+    all: async () => ({ results: missingFolioDb.prepare(sql).all(...params) }),
+    first: async () => missingFolioDb.prepare(sql).get(...params) || null,
+    run: async () => ({ success: true, meta: missingFolioDb.prepare(sql).run(...params) })
+  });
+  const missingFolioEnv = { SKIP_RUNTIME_DDL: '1', DB: { prepare: sql => missingFolioStmt(sql), batch: s => Promise.all(s.map(x => x.run())) } };
+  const healedOps = await relStore.loadStatePart(missingFolioEnv, 'operations', { detailKind: 'residential', residentialView: 'new', windowed: '1', limit: '15' });
+  assert.strictEqual(healedOps.workOrders[0]?.folio, 'NEWR-001', 'Must self-heal missing residential_folios table automatically even with SKIP_RUNTIME_DDL=1');
+  const healedNotifs = await relStore.saveUserNotifications(missingFolioEnv, 'u-heal-1', [{ id: 'ntf-h1', title: 'Aviso', message: 'Probando auto-heal' }]);
+  assert.strictEqual(healedNotifs.length, 1, 'Must self-heal missing user_notifications on write');
+  assert.strictEqual(await relStore.recordPersistentRateLimitAttempt(missingFolioEnv, 'login:1.2.3.4'), true, 'Must self-heal missing login_rate_limits');
+  const pushSave = await relStore.savePushSubscription(missingFolioEnv, 'u-heal-1', { endpoint: 'https://push.example/ep1', keys: { p256dh: 'key1', auth: 'auth1' } });
+  assert.strictEqual(pushSave.ok, true, 'Must self-heal missing push_subscriptions');
 
   console.log('ALL V2026.12.28 AUDIT & USER FIX VERIFICATIONS (STATIC + VM + SQLITE WORKER E2E) PASSED!');
 })().catch(err => {

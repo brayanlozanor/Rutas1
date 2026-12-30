@@ -1,6 +1,7 @@
 {
   "name": "wifimex-netops",
   "version": "1.0.0",
+  "type": "module",
   "private": true,
   "description": "Sistema operativo de red, rutas técnicas, instalaciones y control de inventario WiFiMex",
   "scripts": {

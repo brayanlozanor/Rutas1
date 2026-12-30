@@ -561,50 +561,6 @@ async function renderRouteFullMap(stops) {
 
 function renderPlanAntennaMarkers() {
     (state.equipment || []).forEach(eq => {
-        const lat = safeFloat(eq.lat);
-        const lng = safeFloat(eq.lng);
-        if (isNaN(lat) || isNaN(lng)) return;
-
-        const status = getPlanningMapStatus('equipment', eq.id);
-        const marker = L.circleMarker([lat, lng], {
-            radius: 5,
-            color: '#fff',
-            weight: 1.5,
-            fillColor: status.color,
-            fillOpacity: 0.9
-        }).addTo(planMap);
-
-        const details = sortDetailsByPriority(getEntityOpenDetails('equipment', eq.id, { includeNonReal: true }));
-        marker.bindTooltip(`${eq.name}${eq.ip ? ` · ${eq.ip}` : ''}`, { direction: 'top', offset: [0, -8] });
-        marker.bindPopup(`
-            <div style="min-width:220px;font-family:'Manrope',sans-serif">
-                <div style="font-weight:900;font-size:13px;margin-bottom:4px">${escapeHtml(eq.name)}</div>
-                ${eq.ip ? `<div class="mono" style="font-size:10px;color:#64748b">${escapeHtml(eq.ip)}</div>` : ''}
-                <div style="margin:8px 0"><span class="badge" style="background:${status.color};color:#fff">${status.label}</span></div>
-                ${details.length
-                ? details.slice(0, 4).map(d => `<div style="font-size:11px;margin-top:6px"><strong style="color:${pc(d.priority)}">${escapeHtml(d.title)}</strong>${isNonRealDetailCategory(d.category) ? ' <span style="font-size:10px;color:#64748b;">(No cuenta)</span>' : ''}</div>`).join('')
-                : '<div style="font-size:11px;color:#64748b">Sin detalles pendientes</div>'}
-            </div>
-        `);
-
-        planAntennaMarkers.push(marker);
-    });
-}
-
-function fitPlanMapToAntennas() {
-    if (planMapExpanded) return;
-    const antennaPoints = (state.equipment || [])
-        .filter(eq => !isNaN(safeFloat(eq.lat)) && !isNaN(safeFloat(eq.lng)))
-        .map(eq => [safeFloat(eq.lat), safeFloat(eq.lng)]);
-    if (!antennaPoints.length) {
-        planMap.setView([17.55, -99.50], 8);
-        return;
-    }
-    planMap.fitBounds(antennaPoints, { padding: [25, 25] });
-}
-
-function renderPlanAntennaMarkers() {
-    (state.equipment || []).forEach(eq => {
         if (!eq || eq.deletedAt) return;
         const lat = safeFloat(eq.lat);
         const lng = safeFloat(eq.lng);
@@ -4231,14 +4187,6 @@ function escapeHtml(value) {
 
 function escapeAttr(value) {
     return escapeHtml(value).replace(/`/g, '&#96;');
-}
-
-function renderDetailLocation(value) {
-    const loc = getLocationDisplay(value || '');
-    if (loc.url || loc.hasLocation) {
-        return `<div class="tech-detail-location-badge has-gps"><svg class="tech-gps-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"/><circle cx="12" cy="10" r="3"/></svg><strong>Con ubicación GPS:</strong> <a class="order-location-link" href="${escapeAttr(loc.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Abrir Maps</a><span class="order-location-muted">${escapeHtml(loc.label)}</span></div>`;
-    }
-    return `<div class="tech-detail-location-badge no-gps"><svg class="tech-gps-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"/><circle cx="12" cy="10" r="3"/><line x1="2" y1="2" x2="22" y2="22"/></svg><span class="order-location-muted no-location">${escapeHtml(loc.label || 'Sin ubicación registrada')}</span></div>`;
 }
 
 function openEditStopModal(techId, day, stopId) {

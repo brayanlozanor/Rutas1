@@ -327,8 +327,8 @@ async function syncWorkOrderColumns(env) {
   }
 }
 
-async function syncUserColumns(env) {
-  if (env?.SKIP_RUNTIME_DDL === '1') return;
+async function syncUserColumns(env, { force = false } = {}) {
+  if (env?.SKIP_RUNTIME_DDL === '1' && !force) return;
   try {
     const colInfo = await all(env, 'PRAGMA table_info(users)');
     if (!colInfo || colInfo.length === 0) return;
@@ -488,8 +488,8 @@ export function isRelationalSchemaReady() {
 }
 
 let equipmentColumnsEnsured = false;
-async function ensureEquipmentColumns(env) {
-  if (equipmentColumnsEnsured || env?.SKIP_RUNTIME_DDL === '1') {
+async function ensureEquipmentColumns(env, { force = false } = {}) {
+  if ((equipmentColumnsEnsured || env?.SKIP_RUNTIME_DDL === '1') && !force) {
     if (env?.SKIP_RUNTIME_DDL === '1') equipmentColumnsEnsured = true;
     return;
   }
@@ -560,48 +560,19 @@ export async function ensureRelationalSchema(env, { force = false } = {}) {
   }
   await Promise.all([
     syncWorkOrderColumns(env).catch(e => console.warn('[ensureRelationalSchema] work_orders:', e)),
-    syncUserColumns(env).catch(e => console.warn('[ensureRelationalSchema] users:', e)),
+    syncUserColumns(env, { force }).catch(e => console.warn('[ensureRelationalSchema] users:', e)),
     syncMaterialInventorySchema(env).catch(e => console.warn('[ensureRelationalSchema] materials:', e)),
-    ensureEquipmentColumns(env).catch(e => console.warn('[ensureRelationalSchema] equipment:', e)),
+    ensureEquipmentColumns(env, { force }).catch(e => console.warn('[ensureRelationalSchema] equipment:', e)),
     ensurePlansColumns(env).catch(e => console.warn('[ensureRelationalSchema] plans:', e))
   ]);
   await ensurePerformanceIndices(env).catch(e => console.warn('[ensureRelationalSchema] indices:', e));
   await ensureWorkOrderRelationRecovery(env).catch(e => console.warn('[ensureRelationalSchema] recovery:', e));
   await ensureNodesUppercase(env).catch(e => console.warn('[ensureRelationalSchema] nodes uppercase:', e));
-  await run(env, `CREATE TABLE IF NOT EXISTS user_notifications (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    order_id TEXT,
-    title TEXT,
-    message TEXT,
-    notif_type TEXT,
-    read_at TEXT,
-    created_at TEXT NOT NULL
-  )`).catch(e => console.warn('[ensureRelationalSchema] user_notifications:', e));
-  await run(env, 'CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)').catch(() => {});
-  await run(env, `CREATE TABLE IF NOT EXISTS login_rate_limits (
-    rate_key TEXT PRIMARY KEY,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    window_start INTEGER NOT NULL,
-    updated_at TEXT NOT NULL
-  )`).catch(e => console.warn('[ensureRelationalSchema] login_rate_limits:', e));
-  await run(env, `CREATE TABLE IF NOT EXISTS push_subscriptions (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    endpoint TEXT NOT NULL UNIQUE,
-    p256dh TEXT NOT NULL,
-    auth TEXT NOT NULL,
-    user_agent TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  )`).catch(e => console.warn('[ensureRelationalSchema] push_subscriptions:', e));
-  await run(env, 'CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)').catch(() => {});
+  await ensureUserNotificationsTable(env).catch(e => console.warn('[ensureRelationalSchema] user_notifications:', e));
+  await ensureLoginRateLimitsTable(env).catch(e => console.warn('[ensureRelationalSchema] login_rate_limits:', e));
+  await ensurePushSubscriptionsTable(env).catch(e => console.warn('[ensureRelationalSchema] push_subscriptions:', e));
   await migrateLegacyPasswords(env);
-  await run(env, `CREATE TABLE IF NOT EXISTS residential_folios (number INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id TEXT NOT NULL UNIQUE)`);
-  await run(env, `INSERT INTO residential_folios(work_order_id)
-    SELECT w.id FROM work_orders w WHERE w.detail_kind='residential' AND w.category='instalacion_residencial'
-    AND NOT EXISTS (SELECT 1 FROM residential_folios f WHERE f.work_order_id=w.id)
-    ORDER BY w.created_at,w.id`);
+  await ensureResidentialFoliosTable(env);
   try {
     await run(
       env,
@@ -1361,12 +1332,71 @@ function workOrderQuery(page = {}) {
   return {where:clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '',binds,orderBy};
 }
 
+async function withSchemaAutoHeal(env, errorRegex, healFn, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!errorRegex.test(String(err?.message || err))) throw err;
+    await healFn(env);
+    return await fn();
+  }
+}
+
+async function ensureUserNotificationsTable(env) {
+  await run(env, `CREATE TABLE IF NOT EXISTS user_notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    order_id TEXT,
+    title TEXT,
+    message TEXT,
+    notif_type TEXT,
+    read_at TEXT,
+    created_at TEXT NOT NULL
+  )`);
+  await run(env, 'CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)').catch(() => {});
+}
+
+async function ensureLoginRateLimitsTable(env) {
+  await run(env, `CREATE TABLE IF NOT EXISTS login_rate_limits (
+    rate_key TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    window_start INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
+}
+
+async function ensurePushSubscriptionsTable(env) {
+  await run(env, `CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    user_agent TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
+  await run(env, 'CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)').catch(() => {});
+}
+
+async function ensureResidentialFoliosTable(env) {
+  await run(env, `CREATE TABLE IF NOT EXISTS residential_folios (number INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id TEXT NOT NULL UNIQUE)`);
+  await run(env, `INSERT INTO residential_folios(work_order_id)
+    SELECT w.id FROM work_orders w WHERE w.detail_kind='residential' AND w.category='instalacion_residencial'
+    AND NOT EXISTS (SELECT 1 FROM residential_folios f WHERE f.work_order_id=w.id)
+    ORDER BY w.created_at,w.id`);
+}
+
+function withResidentialFoliosRetry(env, fn) {
+  return withSchemaAutoHeal(env, /no such table:\s*residential_folios/i, ensureResidentialFoliosTable, fn);
+}
+
 async function resolveExactWorkOrderFolioSearch(env,page) {
   if(!page||page._workOrderFolioResolved)return;
   page._workOrderFolioResolved=true;
   const requested=text(page.q || page.id).trim().toUpperCase();
   if (/^NEWR-\d{3,}$/.test(requested)) {
-    const match = await first(env, 'SELECT work_order_id FROM residential_folios WHERE number=?', [Number(requested.slice(5))]);
+    const match = await withResidentialFoliosRetry(env, () => first(env, 'SELECT work_order_id FROM residential_folios WHERE number=?', [Number(requested.slice(5))]));
     page._workOrderFolioIds = match ? [match.work_order_id] : [];
     return;
   }
@@ -1404,7 +1434,7 @@ async function loadWorkOrders(env, ctx, page = null) {
   const ids = rows.map(row => row.id);
   if (!ids.length) return [];
   const residentialFolioRows = rows.some(row => row.detail_kind === 'residential' && row.category === 'instalacion_residencial')
-    ? (await Promise.all(chunkValues(ids).map(chunk => all(env, `SELECT work_order_id,number FROM residential_folios WHERE work_order_id IN (${chunk.map(() => '?').join(',')})`, chunk)))).flat() : [];
+    ? (await withResidentialFoliosRetry(env, () => Promise.all(chunkValues(ids).map(chunk => all(env, `SELECT work_order_id,number FROM residential_folios WHERE work_order_id IN (${chunk.map(() => '?').join(',')})`, chunk))))).flat() : [];
   const residentialFolios = new Map(residentialFolioRows.map(row => [row.work_order_id, row.number]));
   const isAdminStats = page?.adminStats === '1';
   const skipHeavy = isAdminStats || isBgPoll || isDashboardLite;
@@ -2038,7 +2068,16 @@ export async function loadState(env) {
   return {equipment,nodes,workOrders,technicians,users,techAccessLog,deletionRequests,auditLog,materials,routes,weekPlan,prepChecked,syncMeta:syncMeta||{}};
 }
 
-export async function loadStatePart(env, part, page = {}) {
+export function loadStatePart(env, part, page = {}) {
+  return withSchemaAutoHeal(
+    env,
+    /no (?:such table|such column|column named)/i,
+    e => ensureRelationalSchema(e, { force: true }),
+    () => loadStatePartImpl(env, part, page)
+  );
+}
+
+async function loadStatePartImpl(env, part, page = {}) {
   if (part === 'map') {
     // El mapa necesita ubicaciones, relaciones y estados, no los reportes completos.
     // Cargarlos una sola vez evita repetir las mismas ordenes por cada pagina de sitios.
@@ -2047,12 +2086,12 @@ export async function loadStatePart(env, part, page = {}) {
     const [equipment,nodes,orders] = await Promise.all([
       loadEquipment(env,ctx,{scoped:'1'}),
       loadNodes(env,ctx,{scoped:'1'}),
-      all(env,`SELECT w.id,w.equipment_id,w.node_id,w.node_code_legacy,w.status,w.priority,w.category,w.detail_kind,
+      withResidentialFoliosRetry(env, () => all(env,`SELECT w.id,w.equipment_id,w.node_id,w.node_code_legacy,w.status,w.priority,w.category,w.detail_kind,
         w.title,w.description,w.client_name,w.town_legacy,w.detail_location,w.lat,w.lng,w.visit_type,COALESCE(z.code,'') AS zone_code,
         (SELECT f.number FROM residential_folios f WHERE f.work_order_id=w.id) AS residential_number,
         EXISTS(SELECT 1 FROM plan_stop_orders pso WHERE pso.work_order_id=w.id) AS is_planned
         FROM work_orders w LEFT JOIN zones z ON z.id=w.zone_id
-        WHERE w.deleted_at IS NULL AND (w.equipment_id IS NOT NULL OR w.node_id IS NOT NULL OR (w.lat IS NOT NULL AND w.lng IS NOT NULL))`)
+        WHERE w.deleted_at IS NULL AND (w.equipment_id IS NOT NULL OR w.node_id IS NOT NULL OR (w.lat IS NOT NULL AND w.lng IS NOT NULL))`))
     ]);
     const workOrders = orders.map(row=>({
       id:row.id,...(row.residential_number ? {folio:`NEWR-${String(row.residential_number).padStart(3,'0')}`} : {}),equipmentId:row.equipment_id||'',nodeId:row.node_id||'',nodeCode:row.node_code_legacy||'',
@@ -2419,10 +2458,10 @@ async function upsertEquipment(env, rec) {
     ? Number(rec.balancerPortCount)
     : 9;
   const balancerPortsJson = JSON.stringify(Array.isArray(rec.balancerPorts) ? rec.balancerPorts : []);
-  await run(env, `INSERT INTO equipment(id,name,ip,type,lat,lng,status,provider,notes,zone_id,ssid,radio_summary_legacy,radio_models_legacy,radio_names_legacy,station_names_legacy,radio_free_text_legacy,created_at,updated_at,deleted_at,purged_at,created_by,updated_by,tower_material_notes,tower_sections,tower_radios,tower_batteries,tower_panels,tower_extra_notes,tower_material_photos_json,tower_material_slots_json,tower_material_updated_at,tower_material_updated_by_name,tower_material_updated_by,balancer_port_count,balancer_ports_json)
+  await withSchemaAutoHeal(env, /no (?:column named|such column|such table)/i, e => ensureEquipmentColumns(e, { force: true }), () => run(env, `INSERT INTO equipment(id,name,ip,type,lat,lng,status,provider,notes,zone_id,ssid,radio_summary_legacy,radio_models_legacy,radio_names_legacy,station_names_legacy,radio_free_text_legacy,created_at,updated_at,deleted_at,purged_at,created_by,updated_by,tower_material_notes,tower_sections,tower_radios,tower_batteries,tower_panels,tower_extra_notes,tower_material_photos_json,tower_material_slots_json,tower_material_updated_at,tower_material_updated_by_name,tower_material_updated_by,balancer_port_count,balancer_ports_json)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,ip=excluded.ip,type=excluded.type,lat=excluded.lat,lng=excluded.lng,status=excluded.status,provider=excluded.provider,notes=excluded.notes,zone_id=excluded.zone_id,ssid=excluded.ssid,radio_summary_legacy=excluded.radio_summary_legacy,radio_models_legacy=excluded.radio_models_legacy,radio_names_legacy=excluded.radio_names_legacy,station_names_legacy=excluded.station_names_legacy,radio_free_text_legacy=excluded.radio_free_text_legacy,created_at=COALESCE(equipment.created_at,excluded.created_at),updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,purged_at=excluded.purged_at,created_by=COALESCE(equipment.created_by,excluded.created_by),updated_by=COALESCE(excluded.updated_by,equipment.updated_by),tower_material_notes=excluded.tower_material_notes,tower_sections=excluded.tower_sections,tower_radios=excluded.tower_radios,tower_batteries=excluded.tower_batteries,tower_panels=excluded.tower_panels,tower_extra_notes=excluded.tower_extra_notes,tower_material_photos_json=excluded.tower_material_photos_json,tower_material_slots_json=excluded.tower_material_slots_json,tower_material_updated_at=excluded.tower_material_updated_at,tower_material_updated_by_name=excluded.tower_material_updated_by_name,tower_material_updated_by=COALESCE(excluded.tower_material_updated_by,equipment.tower_material_updated_by),balancer_port_count=excluded.balancer_port_count,balancer_ports_json=excluded.balancer_ports_json`,
-    [rec.id,text(rec.name,'Equipo'),text(rec.ip),text(rec.type),nullableNumber(rec.lat),nullableNumber(rec.lng),text(rec.status,'activo'),text(rec.provider),text(rec.notes),zoneId,rec.ssid??null,rec.radioSummary??null,rec.radioModels??null,rec.radioNames??null,rec.stationNames??null,rec.radioFreeText??null,rec.createdAt??null,rec.updatedAt??null,rec.deletedAt??null,rec.purgedAt??null,createdBy,updatedBy,rec.towerMaterialNotes??null,rec.towerSections??null,rec.towerRadios??null,rec.towerBatteries??null,rec.towerPanels??null,rec.towerExtraNotes??null,JSON.stringify(Array.isArray(rec.towerMaterialPhotos)?rec.towerMaterialPhotos:[]),JSON.stringify(rec.towerMaterialSlots&&typeof rec.towerMaterialSlots==='object'?rec.towerMaterialSlots:{}),rec.towerMaterialUpdatedAt??null,rec.towerMaterialUpdatedByName??null,towerUpdatedBy,balancerPortCount,balancerPortsJson]);
+    [rec.id,text(rec.name,'Equipo'),text(rec.ip),text(rec.type),nullableNumber(rec.lat),nullableNumber(rec.lng),text(rec.status,'activo'),text(rec.provider),text(rec.notes),zoneId,rec.ssid??null,rec.radioSummary??null,rec.radioModels??null,rec.radioNames??null,rec.stationNames??null,rec.radioFreeText??null,rec.createdAt??null,rec.updatedAt??null,rec.deletedAt??null,rec.purgedAt??null,createdBy,updatedBy,rec.towerMaterialNotes??null,rec.towerSections??null,rec.towerRadios??null,rec.towerBatteries??null,rec.towerPanels??null,rec.towerExtraNotes??null,JSON.stringify(Array.isArray(rec.towerMaterialPhotos)?rec.towerMaterialPhotos:[]),JSON.stringify(rec.towerMaterialSlots&&typeof rec.towerMaterialSlots==='object'?rec.towerMaterialSlots:{}),rec.towerMaterialUpdatedAt??null,rec.towerMaterialUpdatedByName??null,towerUpdatedBy,balancerPortCount,balancerPortsJson]));
   if (Array.isArray(rec.radioLinks)) {
     await run(env,'DELETE FROM equipment_radios WHERE equipment_id=?',[rec.id]);
     const stmts=rec.radioLinks.map((r,i)=>env.DB.prepare(`INSERT OR REPLACE INTO equipment_radios(id,equipment_id,position,name,model,antenna_type,sector,port,ip,ssid,gateway,location_raw,lat,lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(generatedId('er'),rec.id,i,text(r.name),text(r.model),text(r.antennaType),text(r.sector),text(r.port),text(r.ip),text(r.ssid),text(r.gateway),text(r.location),nullableNumber(r.lat),nullableNumber(r.lng)));
@@ -2474,7 +2513,7 @@ async function validateResidentialUniqueFields(env, rec) {
   res.serialNumber = cleanSerial;
 
   if (cleanIp) {
-    const dupIp = await first(
+    const dupIp = await withResidentialFoliosRetry(env, () => first(
       env,
       `SELECT w.id, w.client_name, w.category, rf.number AS residential_folio_num
        FROM work_orders w
@@ -2486,7 +2525,7 @@ async function validateResidentialUniqueFields(env, rec) {
          AND lower(trim(COALESCE(json_extract(r.raw_json, '$.residentialInstallation.ip'), ''))) = lower(?)
        LIMIT 1`,
       [rec.id, cleanIp]
-    );
+    ));
     if (dupIp) {
       const client = text(dupIp.client_name, 'otro cliente');
       const folio = dupIp.residential_folio_num
@@ -2501,7 +2540,7 @@ async function validateResidentialUniqueFields(env, rec) {
   }
 
   if (cleanSerial) {
-    const dupSerial = await first(
+    const dupSerial = await withResidentialFoliosRetry(env, () => first(
       env,
       `SELECT w.id, w.client_name, w.category, rf.number AS residential_folio_num
        FROM work_orders w
@@ -2513,7 +2552,7 @@ async function validateResidentialUniqueFields(env, rec) {
          AND upper(trim(COALESCE(json_extract(r.raw_json, '$.residentialInstallation.serialNumber'), ''))) = ?
        LIMIT 1`,
       [rec.id, cleanSerial]
-    );
+    ));
     if (dupSerial) {
       const client = text(dupSerial.client_name, 'otro cliente');
       const folio = dupSerial.residential_folio_num
@@ -2659,8 +2698,10 @@ async function upsertWorkOrder(env,rec) {
   await validateResidentialUniqueFields(env, rec);
   await validateNetworkModemPriority(env, rec);
   if (rec.detailKind === 'residential' && rec.category === 'instalacion_residencial') {
-    await run(env, `INSERT INTO residential_folios(work_order_id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM residential_folios WHERE work_order_id=?)`, [rec.id, rec.id]);
-    const folio = await first(env, 'SELECT number FROM residential_folios WHERE work_order_id=?', [rec.id]);
+    const folio = await withResidentialFoliosRetry(env, async () => {
+      await run(env, `INSERT INTO residential_folios(work_order_id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM residential_folios WHERE work_order_id=?)`, [rec.id, rec.id]);
+      return first(env, 'SELECT number FROM residential_folios WHERE work_order_id=?', [rec.id]);
+    });
     rec.folio = `NEWR-${String(folio.number).padStart(3, '0')}`;
     if (rec.technicianReport?.residentialInstallation) rec.technicianReport.residentialInstallation.number = rec.folio;
   }
@@ -2778,9 +2819,9 @@ async function upsertUser(env,rec) {
     ? 'inactivo'
     : 'activo';
   const normalizedActive = normalizedStatus === 'activo' ? 1 : 0;
-  await run(env, `INSERT INTO users(id,name,username,password_legacy,password_hash,role_id,legacy_role,phone,color,status,active,notes,created_at,updated_at,deleted_at,created_by,updated_by) VALUES(?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  await withSchemaAutoHeal(env, /no (?:column named|such column|such table)/i, e => syncUserColumns(e, { force: true }), () => run(env, `INSERT INTO users(id,name,username,password_legacy,password_hash,role_id,legacy_role,phone,color,status,active,notes,created_at,updated_at,deleted_at,created_by,updated_by) VALUES(?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,username=excluded.username,password_legacy=CASE WHEN excluded.password_hash IS NOT NULL THEN NULL ELSE users.password_legacy END,password_hash=COALESCE(excluded.password_hash,users.password_hash),role_id=excluded.role_id,legacy_role=excluded.legacy_role,phone=excluded.phone,color=excluded.color,status=excluded.status,active=excluded.active,notes=excluded.notes,created_at=COALESCE(users.created_at,excluded.created_at),updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,created_by=COALESCE(users.created_by,excluded.created_by),updated_by=COALESCE(excluded.updated_by,users.updated_by)`,
-    [rec.id,text(rec.name,rawUsername),finalUsername,passwordHash,roleId,text(rec.role),text(rec.phone),nullableText(rec.color),normalizedStatus,normalizedActive,text(rec.notes),rec.createdAt??null,rec.updatedAt??null,rec.deletedAt??null,createdBy,updatedBy]);
+    [rec.id,text(rec.name,rawUsername),finalUsername,passwordHash,roleId,text(rec.role),text(rec.phone),nullableText(rec.color),normalizedStatus,normalizedActive,text(rec.notes),rec.createdAt??null,rec.updatedAt??null,rec.deletedAt??null,createdBy,updatedBy]));
   await replaceZones(env,'user_zones','user_id',rec.id,rec.zones || rec.regions);
 }
 
@@ -3620,11 +3661,11 @@ export async function updateUserProfile(env, userId, payload = {}) {
     : sanitizeUiFontScale(current.ui_font_scale);
 
   const now = new Date().toISOString();
-  await run(
+  await withSchemaAutoHeal(env, /no (?:column named|such column)/i, e => syncUserColumns(e, { force: true }), () => run(
     env,
     `UPDATE users SET name=?, username=?, phone=?, email=?, ui_accent=?, ui_font_scale=?, updated_at=?, updated_by=? WHERE id=?`,
     [nextName, nextUsername, nextPhone, nextEmail || null, nextUiAccent || null, nextUiFontScale, now, cleanId, cleanId]
-  );
+  ));
 
   try {
     await run(
@@ -3761,30 +3802,25 @@ export async function findLoginUser(env,username,password) {
 export async function getUserNotifications(env, userId) {
   const uid = nullableText(userId);
   if (!uid) return [];
-  try {
-    const rows = await all(
-      env,
-      `SELECT id, order_id, title, message, notif_type, read_at, created_at
-       FROM user_notifications
-       WHERE user_id = ?
-       ORDER BY created_at DESC
-       LIMIT 100`,
-      [uid]
-    );
-    return rows.map(row => ({
-      id: row.id,
-      orderId: row.order_id || '',
-      title: row.title || '',
-      message: row.message || '',
-      type: row.notif_type || 'info',
-      read: Boolean(row.read_at),
-      readAt: row.read_at || '',
-      createdAt: row.created_at
-    }));
-  } catch (e) {
-    if (/no such table:\s*user_notifications/i.test(String(e?.message || e))) return [];
-    throw e;
-  }
+  const rows = await withSchemaAutoHeal(env, /no such table:\s*user_notifications/i, ensureUserNotificationsTable, () => all(
+    env,
+    `SELECT id, order_id, title, message, notif_type, read_at, created_at
+     FROM user_notifications
+     WHERE user_id = ?
+     ORDER BY created_at DESC
+     LIMIT 100`,
+    [uid]
+  ));
+  return rows.map(row => ({
+    id: row.id,
+    orderId: row.order_id || '',
+    title: row.title || '',
+    message: row.message || '',
+    type: row.notif_type || 'info',
+    read: Boolean(row.read_at),
+    readAt: row.read_at || '',
+    createdAt: row.created_at
+  }));
 }
 
 export async function saveUserNotifications(env, userId, incoming) {
@@ -3792,32 +3828,34 @@ export async function saveUserNotifications(env, userId, incoming) {
   if (!uid) return [];
   const items = Array.isArray(incoming) ? incoming.slice(0, 30) : (incoming && typeof incoming === 'object' ? [incoming] : []);
   if (!items.length) return getUserNotifications(env, uid);
-  const stmts = [];
-  for (const item of items) {
-    const id = nullableText(item?.id) || generatedId('ntf');
-    const createdAt = text(item?.createdAt) || new Date().toISOString();
-    const readAt = item?.read ? (text(item?.readAt) || createdAt) : (nullableText(item?.readAt));
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO user_notifications(id, user_id, order_id, title, message, notif_type, read_at, created_at)
-         VALUES(?,?,?,?,?,?,?,?)
-         ON CONFLICT(id) DO UPDATE SET
-           read_at = COALESCE(user_notifications.read_at, excluded.read_at),
-           title = COALESCE(NULLIF(excluded.title, ''), user_notifications.title),
-           message = COALESCE(NULLIF(excluded.message, ''), user_notifications.message)`
-      ).bind(
-        id,
-        uid,
-        nullableText(item?.orderId),
-        text(item?.title).slice(0, 180),
-        text(item?.message).slice(0, 500),
-        text(item?.type, 'info').slice(0, 60),
-        readAt,
-        createdAt
-      )
-    );
-  }
-  if (stmts.length) await batchChunks(env, stmts, 25);
+  await withSchemaAutoHeal(env, /no such table:\s*user_notifications/i, ensureUserNotificationsTable, async () => {
+    const stmts = [];
+    for (const item of items) {
+      const id = nullableText(item?.id) || generatedId('ntf');
+      const createdAt = text(item?.createdAt) || new Date().toISOString();
+      const readAt = item?.read ? (text(item?.readAt) || createdAt) : (nullableText(item?.readAt));
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO user_notifications(id, user_id, order_id, title, message, notif_type, read_at, created_at)
+           VALUES(?,?,?,?,?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET
+             read_at = COALESCE(user_notifications.read_at, excluded.read_at),
+             title = COALESCE(NULLIF(excluded.title, ''), user_notifications.title),
+             message = COALESCE(NULLIF(excluded.message, ''), user_notifications.message)`
+        ).bind(
+          id,
+          uid,
+          nullableText(item?.orderId),
+          text(item?.title).slice(0, 180),
+          text(item?.message).slice(0, 500),
+          text(item?.type, 'info').slice(0, 60),
+          readAt,
+          createdAt
+        )
+      );
+    }
+    if (stmts.length) await batchChunks(env, stmts, 25);
+  });
   await run(
     env,
     `DELETE FROM user_notifications
@@ -3833,22 +3871,24 @@ export async function markUserNotificationsRead(env, userId, { ids = [], orderId
   const uid = nullableText(userId);
   if (!uid) return { ok: true };
   const now = new Date().toISOString();
-  if (markAll) {
-    await run(env, 'UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND read_at IS NULL', [now, uid]);
-    return { ok: true, time: now };
-  }
-  const cleanOrderId = nullableText(orderId);
-  if (cleanOrderId) {
-    await run(env, 'UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND order_id = ? AND read_at IS NULL', [now, uid, cleanOrderId]);
-  }
-  const cleanIds = Array.isArray(ids) ? ids.map(v => nullableText(v)).filter(Boolean) : [];
-  if (cleanIds.length) {
-    for (const chunk of chunkValues(cleanIds)) {
-      const ph = chunk.map(() => '?').join(',');
-      await run(env, `UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND id IN (${ph}) AND read_at IS NULL`, [now, uid, ...chunk]);
+  return withSchemaAutoHeal(env, /no such table:\s*user_notifications/i, ensureUserNotificationsTable, async () => {
+    if (markAll) {
+      await run(env, 'UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND read_at IS NULL', [now, uid]);
+      return { ok: true, time: now };
     }
-  }
-  return { ok: true, time: now };
+    const cleanOrderId = nullableText(orderId);
+    if (cleanOrderId) {
+      await run(env, 'UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND order_id = ? AND read_at IS NULL', [now, uid, cleanOrderId]);
+    }
+    const cleanIds = Array.isArray(ids) ? ids.map(v => nullableText(v)).filter(Boolean) : [];
+    if (cleanIds.length) {
+      for (const chunk of chunkValues(cleanIds)) {
+        const ph = chunk.map(() => '?').join(',');
+        await run(env, `UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND id IN (${ph}) AND read_at IS NULL`, [now, uid, ...chunk]);
+      }
+    }
+    return { ok: true, time: now };
+  });
 }
 
 export async function isSessionUserActive(env, userId) {
@@ -3981,7 +4021,9 @@ export async function restoreTrashItem(env, listKey, id, actor = null) {
 export async function checkPersistentRateLimit(env, rateKey, windowMs = 5 * 60 * 1000, maxAttempts = 15, now = Date.now()) {
   if (!env?.DB || !rateKey) return null;
   try {
-    const row = await first(env, 'SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ? LIMIT 1', [rateKey]);
+    const row = await withSchemaAutoHeal(env, /no such table:\s*login_rate_limits/i, ensureLoginRateLimitsTable, () =>
+      first(env, 'SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ? LIMIT 1', [rateKey])
+    );
     if (!row) return { limited: false, retryAfter: 0 };
     const start = Number(row.window_start) || 0;
     const attempts = Number(row.attempts) || 0;
@@ -4002,22 +4044,24 @@ export async function recordPersistentRateLimitAttempt(env, rateKey, windowMs = 
   if (!env?.DB || !rateKey) return false;
   try {
     const nowIso = new Date(now).toISOString();
-    const row = await first(env, 'SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ? LIMIT 1', [rateKey]);
-    const start = Number(row?.window_start) || 0;
-    if (!row || now - start >= windowMs) {
-      await run(
-        env,
-        `INSERT INTO login_rate_limits(rate_key, attempts, window_start, updated_at) VALUES(?,1,?,?)
-         ON CONFLICT(rate_key) DO UPDATE SET attempts=1, window_start=excluded.window_start, updated_at=excluded.updated_at`,
-        [rateKey, now, nowIso]
-      );
-    } else {
-      await run(
-        env,
-        'UPDATE login_rate_limits SET attempts = attempts + 1, updated_at = ? WHERE rate_key = ?',
-        [nowIso, rateKey]
-      );
-    }
+    await withSchemaAutoHeal(env, /no such table:\s*login_rate_limits/i, ensureLoginRateLimitsTable, async () => {
+      const row = await first(env, 'SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ? LIMIT 1', [rateKey]);
+      const start = Number(row?.window_start) || 0;
+      if (!row || now - start >= windowMs) {
+        await run(
+          env,
+          `INSERT INTO login_rate_limits(rate_key, attempts, window_start, updated_at) VALUES(?,1,?,?)
+           ON CONFLICT(rate_key) DO UPDATE SET attempts=1, window_start=excluded.window_start, updated_at=excluded.updated_at`,
+          [rateKey, now, nowIso]
+        );
+      } else {
+        await run(
+          env,
+          'UPDATE login_rate_limits SET attempts = attempts + 1, updated_at = ? WHERE rate_key = ?',
+          [nowIso, rateKey]
+        );
+      }
+    });
     return true;
   } catch (_) {
     return false;
@@ -4054,7 +4098,7 @@ export async function savePushSubscription(env, userId, subscription, userAgent 
   }
   const now = new Date().toISOString();
   const subId = generatedId('psub');
-  await run(
+  await withSchemaAutoHeal(env, /no such table:\s*push_subscriptions/i, ensurePushSubscriptionsTable, () => run(
     env,
     `INSERT INTO push_subscriptions(id, user_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
      VALUES(?,?,?,?,?,?,?,?)
@@ -4065,7 +4109,7 @@ export async function savePushSubscription(env, userId, subscription, userAgent 
        user_agent=excluded.user_agent,
        updated_at=excluded.updated_at`,
     [subId, uid, endpoint, p256dh, auth, text(userAgent).slice(0, 240), now, now]
-  );
+  ));
   return { ok: true, endpoint, userId: uid };
 }
 
@@ -4073,14 +4117,18 @@ export async function deletePushSubscription(env, userId, endpoint) {
   const uid = nullableText(userId);
   const ep = text(endpoint).trim();
   if (!uid || !ep) return { ok: true, deleted: 0 };
-  await run(env, 'DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', [uid, ep]);
+  await withSchemaAutoHeal(env, /no such table:\s*push_subscriptions/i, ensurePushSubscriptionsTable, () =>
+    run(env, 'DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', [uid, ep])
+  );
   return { ok: true, endpoint: ep };
 }
 
 export async function getUserPushSubscriptions(env, userId) {
   const uid = nullableText(userId);
   if (!uid || !env?.DB) return [];
-  return all(env, 'SELECT id, user_id, endpoint, p256dh, auth, created_at, updated_at FROM push_subscriptions WHERE user_id = ?', [uid]).catch(() => []);
+  return withSchemaAutoHeal(env, /no such table:\s*push_subscriptions/i, ensurePushSubscriptionsTable, () =>
+    all(env, 'SELECT id, user_id, endpoint, p256dh, auth, created_at, updated_at FROM push_subscriptions WHERE user_id = ?', [uid])
+  ).catch(() => []);
 }
 
 export async function dispatchWebPushForUser(env, userId, payload = {}, sender = null) {
