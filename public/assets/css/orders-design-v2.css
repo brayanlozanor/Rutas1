@@ -5499,6 +5499,16 @@ body.orders-page .loading-progress:after {
   box-shadow: 0 3px 10px rgba(5, 150, 105, 0.25) !important;
 }
 
+.order-report-footer-actions .order-whatsapp-share-btn {
+  background: #ecfdf5 !important;
+  border: 1px solid #86efac !important;
+  color: #15803d !important;
+}
+
+.order-report-footer-actions .order-whatsapp-share-btn:hover {
+  background: #dcfce7 !important;
+}
+
 /* Modales de confirmación y prompt a escala nativa 100% en escritorio */
 @media (min-width: 901px) {
 

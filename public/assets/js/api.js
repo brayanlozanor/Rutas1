@@ -38,7 +38,7 @@ let lastCloudFingerprint = '';
 let lastSyncToken = '';
 let syncListenersBound = false;
 let lastVersionCheckAt = 0;
-const APP_VERSION = 'v2026.12.29-v69';
+const APP_VERSION = 'v2026.12.29-v73';
 let syncFailCount = 0;
 let lastLocalSaveAt = 0;
 const BACKUP_KEY = 'netops_backup';
@@ -190,32 +190,54 @@ function hasRemoteContent(data) {
 }
 
 function isNonRealDetailCategory(category) {
-    const normalized = String(category || '').trim().toLowerCase();
+    const normalized = String(category || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
     return (
         normalized === 'instalacion' ||
         normalized === 'nueva_instalacion' ||
         normalized === 'instalacion_nueva' ||
+        normalized === 'nueva instalacion' ||
+        normalized === 'instalacion nueva' ||
         normalized === 'antena_inalambrica_proposito' ||
+        normalized === 'inalambrica a proposito' ||
+        normalized === 'antena inalambrica a proposito' ||
         normalized === 'reubicacion_antena' ||
         normalized === 'reubicacion' ||
+        normalized === 'reubicacion de antena' ||
         normalized === 'resurtir_antena' ||
         normalized === 'surtir_antena' ||
+        normalized === 'resurtir antena' ||
         normalized === 'solicitud_respaldo' ||
         normalized === 'solicitud_de_respaldo' ||
+        normalized === 'solicitud de respaldo' ||
         normalized === 'otro'
     );
 }
 
 function isInformationalNonDetailCategory(category) {
-    const normalized = String(category || '').trim().toLowerCase();
+    const normalized = String(category || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
     return (
         normalized === 'antena_inalambrica_proposito' ||
+        normalized === 'inalambrica a proposito' ||
+        normalized === 'antena inalambrica a proposito' ||
         normalized === 'reubicacion_antena' ||
         normalized === 'reubicacion' ||
+        normalized === 'reubicacion de antena' ||
         normalized === 'resurtir_antena' ||
         normalized === 'surtir_antena' ||
+        normalized === 'resurtir antena' ||
         normalized === 'solicitud_respaldo' ||
         normalized === 'solicitud_de_respaldo' ||
+        normalized === 'solicitud de respaldo' ||
         normalized === 'otro'
     );
 }
@@ -229,8 +251,8 @@ function getMapEntityDetailStats(type, id) {
         const resolved = Number(entity.mapDetailResolved) || 0;
         return { total, resolved, pending:Math.max(0, total - resolved) };
     }
-    const details = (state.workOrders || []).filter(detail => detail && !detail.deletedAt && detail[field] === id && !isNonRealDetailCategory(detail.category));
-    const resolved = details.filter(detail => detail.status === 'completada' || detail.status === 'no_realizado').length;
+    const details = (state.workOrders || []).filter(detail => detail && !detail.deletedAt && detail.detailKind !== 'network' && detail.detailKind !== 'residential' && detail[field] === id && !isNonRealDetailCategory(detail.category));
+    const resolved = details.filter(detail => detail.status === 'completada' || detail.status === 'no_realizado' || detail.status === 'done').length;
     return { total:details.length, resolved, pending:Math.max(0, details.length - resolved) };
 }
 
@@ -293,7 +315,7 @@ function describeSyncError(error) {
     let type = error?.syncType || '';
     if (!navigator.onLine) type = 'CONEXION';
     else if (error?.name === 'AbortError' || /tiempo de espera|timeout|aborted/i.test(detail)) type = 'TIEMPO_DE_ESPERA';
-    else if (!type && (error instanceof TypeError || /failed to fetch|networkerror|network request/i.test(detail))) type = 'CONEXION';
+    else if (!type && /failed to fetch|fetch failed|networkerror|network request|load failed/i.test(detail)) type = 'CONEXION';
     else if (!type) type = 'SERVIDOR';
     const labels = {
         CONEXION: 'Error de conexion',
@@ -570,12 +592,13 @@ function buildOfflineCacheUrlKey(path, params = null) {
 function isOfflineOrNetworkFailure(error) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
     const status = Number(error?.httpStatus || 0);
-    if (status === 400 || status === 401 || status === 403 || status === 404 || status === 422) return false;
+    if (status === 400 || status === 401 || status === 403 || status === 404 || status === 422 || status === 500) return false;
     if (status >= 502 && status <= 504) return true;
     if (error?.syncType === 'CONEXION' || error?.syncType === 'TIEMPO_DE_ESPERA') return true;
-    if (error?.name === 'AbortError' || error instanceof TypeError) return true;
+    if (error?.name === 'AbortError') return true;
     const msg = String(error?.message || error || '');
-    return /failed to fetch|networkerror|network request|load failed|offline|sin conexion|tiempo de espera|aborted/i.test(msg);
+    if (error instanceof TypeError && !/failed to fetch|fetch failed|networkerror|network request|load failed|internet|offline|cors/i.test(msg)) return false;
+    return /failed to fetch|fetch failed|networkerror|network request|load failed|offline|sin conexion|tiempo de espera|aborted/i.test(msg);
 }
 
 function openOfflineCacheDB() {
@@ -1256,8 +1279,11 @@ function getNodeRelationLabel(nodeId) {
 
 function getEntityOpenDetails(type, id, options = {}) {
     const includeNonReal = options?.includeNonReal === true;
+    const includeNetwork = options?.includeNetwork === true;
     return (state.workOrders || []).filter(order => {
         if (!isOpenOrder(order)) return false;
+        if (!includeNetwork && (order.detailKind === 'network' || order.detail_kind === 'network')) return false;
+        if (!includeNonReal && (order.detailKind === 'residential' || order.detail_kind === 'residential')) return false;
         if (!includeNonReal && isNonRealDetailCategory(order.category)) return false;
         if (type === 'equipment') {
             // Si ya tiene nodeId, el detalle pertenece al nodo. equipmentId

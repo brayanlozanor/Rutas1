@@ -1274,15 +1274,7 @@ function exportOrdersToCsv() {
   notify(`Exportados ${rows.length} registros a CSV.`, 'ok');
 }
 
-async function printOrderDetailSheet(orderId) {
-  let order = (state.workOrders || []).find(w => w.id === orderId && !w.deletedAt);
-  if (!order && typeof loadNotificationOrder === 'function') {
-    order = await loadNotificationOrder(orderId);
-  }
-  if (!order) {
-    notify('No se encontró la orden para imprimir.', 'err');
-    return;
-  }
+function buildOrderDetailSheetData(order) {
   const report = order.technicianReport || {};
   const r = report.residentialInstallation || null;
   const folio = getOrderFolio(order);
@@ -1296,135 +1288,421 @@ async function printOrderDetailSheet(orderId) {
   const client = r?.customerName || order.clientName || 'Sin cliente';
   const phone = r?.phone || order.clientPhone || order.phone || report.phone || 'Sin número';
   const completedAt = order.completedAt || report.completedAt || '';
+  const formatSheetDateTime = dateVal => {
+    if (!dateVal) return '';
+    const datePart = formatOrderDate(dateVal);
+    if (!datePart || datePart === '-') return '';
+    const rawStr = String(dateVal).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawStr)) return datePart;
+    const timePart = typeof formatOrderTime === 'function' ? formatOrderTime(dateVal) : '';
+    return timePart ? `${datePart} · ${timePart}` : datePart;
+  };
+  const diagText = report.comment || report.notes || report.solution || report.reason || report.observations || report.unresolvableReason || '';
   const materials = Array.isArray(report.materialItems) ? report.materialItems : [];
   const photos = (typeof getOrderReportPhotos === 'function' ? getOrderReportPhotos(order) : []).slice(0, 6);
   const followUps = (Array.isArray(order.followUps) ? order.followUps : []).filter(item => item && item.action !== 'viewed').slice(-12);
 
-  const infoRow = (label, value) => value
-    ? `<tr><th>${orderEscape(label)}</th><td>${orderEscape(String(value))}</td></tr>`
-    : '';
-
-  const resRows = r ? `
-    ${infoRow('Serie del módem', r.serialNumber)}
-    ${infoRow('IP asignada', r.ip)}
-    ${infoRow('Contraseña WiFi', r.wifiPassword)}
-    ${infoRow('Tipo de pago', r.serviceType)}
-    ${infoRow('Costo de instalación', r.installationCost === 'N/A' ? 'N/A' : (r.installationCost != null && r.installationCost !== '' ? `$${r.installationCost}` : ''))}
-    ${infoRow('Equipos instalados', r.equipmentCount)}
-    ${infoRow('Día de corte', r.cutoff)}
-    ${infoRow('Fecha de instalación', r.installationDate)}
-    ${infoRow('Técnico que instaló', r.technician || report.completedByName)}
-    ${infoRow('Ubicación', r.location || order.detailLocation)}
-    ${infoRow('Comentarios', r.comment)}
-  ` : '';
-
-  const materialsHtml = materials.length ? `
-    <h3>Materiales utilizados</h3>
-    <ul>${materials.map(m => `<li>${orderEscape(m.name || m.materialName || 'Material')} — ${orderEscape(String(m.quantity ?? m.qty ?? 1))} ${orderEscape(m.unit || '')}</li>`).join('')}</ul>
-  ` : '';
-
-  const followUpsHtml = followUps.length ? `
-    <h3>Bitácora reciente</h3>
-    <ul>${followUps.map(f => `<li><b>${orderEscape(f.byName || f.by || 'Usuario')}</b> (${orderEscape(formatOrderDate(f.at || f.ts || ''))}): ${orderEscape(f.note || f.label || f.action || '')}</li>`).join('')}</ul>
-  ` : '';
-
-  const photosHtml = photos.length ? `
-    <h3>Evidencias adjuntas (${photos.length})</h3>
-    <div class="photos-grid">${photos.map((src, i) => `<div class="photo-item"><img src="${orderEscape(src)}" alt="Evidencia ${i + 1}"></div>`).join('')}</div>
-  ` : '';
-
-  const sheetHtml = `<!doctype html>
-  <html lang="es">
-  <head>
-    <meta charset="utf-8">
-    <title>Ficha ${orderEscape(folio)} - WiFi-MEX</title>
-    <style>
-      body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 24px; font-size: 13px; }
-      .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 16px; }
-      .brand { font-size: 18px; font-weight: 800; color: #0284c7; }
-      .folio { font-size: 16px; font-weight: 800; }
-      .meta-pill { display: inline-block; padding: 3px 9px; border-radius: 999px; background: #e0f2fe; color: #0369a1; font-weight: 700; font-size: 11px; margin-left: 6px; }
-      table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-      th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; vertical-align: top; }
-      th { width: 28%; background: #f8fafc; color: #334155; font-weight: 700; font-size: 12px; }
-      h3 { font-size: 13px; margin: 14px 0 6px; color: #0f172a; border-left: 3px solid #0284c7; padding-left: 8px; }
-      ul { margin: 4px 0 12px 18px; padding: 0; }
-      li { margin-bottom: 4px; }
-      .photos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
-      .photo-item { border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; height: 150px; display: flex; align-items: center; justify-content: center; background: #f8fafc; }
-      .photo-item img { max-width: 100%; max-height: 100%; object-fit: contain; }
-      .footer { margin-top: 20px; border-top: 1px solid #cbd5e1; padding-top: 8px; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
-      @media print { body { margin: 12px; } }
-    </style>
-  </head>
-  <body>
-    <div class="header">
-      <div>
-        <div class="brand">WiFi-MEX · Ficha de Servicio</div>
-        <div style="font-size:11px;color:#475569;margin-top:4px;">Impreso el ${orderEscape(new Date().toLocaleString('es-MX'))}</div>
-      </div>
-      <div style="text-align:right;">
-        <div class="folio">${orderEscape(folio)}</div>
-        <span class="meta-pill">${orderEscape(statusMeta.label || order.status || 'Pendiente')}</span>
-      </div>
-    </div>
-    <table>
-      ${infoRow('Zona', zoneLabel)}
-      ${infoRow('Lugar / Pueblo', place)}
-      ${infoRow('Antena', order.equipmentName)}
-      ${infoRow('Categoría', catLabel)}
-      ${infoRow('Prioridad', typeof pl === 'function' ? pl(order.priority || 'media') : (order.priority || ''))}
-      ${infoRow('Cliente', client)}
-      ${infoRow('Teléfono', phone)}
-      ${infoRow('Detalle / Solicitud', detailText)}
-      ${infoRow('Asignado a', order.assignedUserName)}
-      ${infoRow('Creado por', order.createdByName || order.createdBy)}
-      ${infoRow('Fecha de registro', formatOrderDate(order.createdAt || order.updatedAt))}
-      ${infoRow('Fecha de conclusión', completedAt ? formatOrderDate(completedAt) : '')}
-      ${infoRow('Diagnóstico / Comentario técnico', report.comment || report.notes || report.unresolvableReason)}
-      ${resRows}
-    </table>
-    ${materialsHtml}
-    ${followUpsHtml}
-    ${photosHtml}
-    <div class="footer">
-      <span>WiFi-MEX NetOps · Comprobante operativo</span>
-      <span>Folio ${orderEscape(folio)}</span>
-    </div>
-  </body>
-  </html>`;
-
-  let printWin = null;
-  try {
-    printWin = window.open('', '_blank', 'width=860,height=740');
-  } catch (_) {
-    printWin = null;
+  const rawRows = [
+    ['Zona', zoneLabel],
+    ['Lugar / Pueblo', place],
+    ['Antena', order.equipmentName],
+    ['Categoría', catLabel],
+    ['Prioridad', typeof pl === 'function' ? pl(order.priority || 'media') : (order.priority || '')],
+    ['Cliente', client],
+    ['Teléfono', phone],
+    ['Detalle / Solicitud', detailText],
+    ['Asignado a', order.assignedUserName],
+    ['Creado por', order.createdByName || order.createdBy],
+    ['Fecha de registro', formatSheetDateTime(order.createdAt || order.updatedAt)],
+    ['Fecha de conclusión', completedAt ? formatSheetDateTime(completedAt) : ''],
+    ['Diagnóstico / Comentario técnico', diagText]
+  ];
+  if (r) {
+    rawRows.push(
+      ['Serie del módem', r.serialNumber],
+      ['IP asignada', r.ip],
+      ['Contraseña WiFi', r.wifiPassword],
+      ['Tipo de pago', r.serviceType],
+      ['Costo de instalación', r.installationCost === 'N/A' ? 'N/A' : (r.installationCost != null && r.installationCost !== '' ? `$${r.installationCost}` : '')],
+      ['Equipos instalados', r.equipmentCount],
+      ['Día de corte', r.cutoff],
+      ['Fecha de instalación', r.installationDate],
+      ['Técnico que instaló', r.technician || report.completedByName],
+      ['Ubicación', r.location || order.detailLocation],
+      ['Comentarios', r.comment]
+    );
   }
-  if (printWin && printWin.document) {
-    printWin.document.open();
-    printWin.document.write(sheetHtml);
-    printWin.document.close();
-    printWin.focus();
-    setTimeout(() => { try { printWin.print(); } catch (_) {} }, 350);
+  const rows = rawRows
+    .map(([label, value]) => [label, value == null ? '' : String(value).trim()])
+    .filter(([, value]) => value !== '');
+
+  return {
+    folio,
+    statusLabel: statusMeta.label || order.status || 'Pendiente',
+    statusKey: String(order.status || '').toLowerCase(),
+    isUnresolvable: typeof isConfirmedUnresolvableOrder === 'function'
+      ? isConfirmedUnresolvableOrder(order)
+      : (order.status === 'no_realizado' || Boolean(order.unresolvable)),
+    isCompleted: order.status === 'completada',
+    generatedAtText: new Date().toLocaleString('es-MX'),
+    rows,
+    materials: materials.map(m => `${m.name || m.materialName || 'Material'} — ${m.quantity ?? m.qty ?? 1} ${m.unit || ''}`.trim()),
+    followUps: followUps.map(f => ({
+      author: String(f.byName || f.by || 'Usuario').trim(),
+      at: formatSheetDateTime(f.at || f.ts || ''),
+      note: String(f.note || f.label || f.action || '').trim()
+    })),
+    photos
+  };
+}
+
+function wrapOrderSheetCanvasLines(ctx, text, maxWidth) {
+  const paragraphs = String(text || '').replace(/\r/g, '').split('\n');
+  const lines = [];
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) {
+      if (lines.length && lines[lines.length - 1] !== '') lines.push('');
+      continue;
+    }
+    const words = trimmed.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        if (ctx.measureText(word).width <= maxWidth) {
+          current = word;
+        } else {
+          let chunk = '';
+          for (const ch of word) {
+            if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk += ch;
+            }
+          }
+          current = chunk;
+        }
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines.length ? lines : ['--'];
+}
+
+async function loadOrderSheetImage(src) {
+  if (!src) return null;
+  let objectUrl = '';
+  try {
+    let imgSrc = src;
+    if (!/^data:/i.test(src)) {
+      const res = await fetch(src, { credentials: 'include', cache: 'no-store' });
+      if (res.ok) {
+        const blob = await res.blob();
+        objectUrl = URL.createObjectURL(blob);
+        imgSrc = objectUrl;
+      }
+    }
+    return await new Promise(resolve => {
+      const img = new Image();
+      if (/^https?:/i.test(imgSrc)) img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (_) {} }
+        resolve(img);
+      };
+      img.onerror = () => {
+        if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (_) {} }
+        resolve(null);
+      };
+      img.src = imgSrc;
+    });
+  } catch (_) {
+    if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (_) {} }
+    return null;
+  }
+}
+
+async function createOrderDetailSheetImage(order) {
+  const sheet = buildOrderDetailSheetData(order);
+  const width = 1040;
+  const padX = 36;
+  const innerW = width - padX * 2;
+  const colLabelW = Math.round(innerW * 0.29);
+  const colValueW = innerW - colLabelW;
+  const cellPadX = 14;
+  const cellPadY = 12;
+  const lineHeight = 23;
+
+  const measureCanvas = document.createElement('canvas');
+  const mctx = measureCanvas.getContext('2d');
+  mctx.font = '600 16px "Inter", Arial, sans-serif';
+
+  const rowLayouts = sheet.rows.map(([label, value]) => {
+    mctx.font = '700 15px "Inter", Arial, sans-serif';
+    const labelLines = wrapOrderSheetCanvasLines(mctx, label, colLabelW - cellPadX * 2);
+    mctx.font = '500 16px "Inter", Arial, sans-serif';
+    const valueLines = wrapOrderSheetCanvasLines(mctx, value, colValueW - cellPadX * 2);
+    const maxLines = Math.max(labelLines.length, valueLines.length);
+    const height = Math.max(46, maxLines * lineHeight + cellPadY * 2);
+    return { labelLines, valueLines, height };
+  });
+
+  mctx.font = '500 15px "Inter", Arial, sans-serif';
+  const matLines = sheet.materials.map(text => wrapOrderSheetCanvasLines(mctx, `• ${text}`, innerW - 18));
+  const followUpLines = sheet.followUps.map(f => wrapOrderSheetCanvasLines(mctx, `• ${f.author} (${f.at}): ${f.note}`, innerW - 18));
+  const loadedPhotos = sheet.photos.length ? (await Promise.all(sheet.photos.map(loadOrderSheetImage))).filter(Boolean) : [];
+
+  let totalH = 34 + 78 + 20; // top margin + header + gap
+  totalH += rowLayouts.reduce((sum, r) => sum + r.height, 0) + 18;
+  if (matLines.length) {
+    totalH += 34 + matLines.reduce((sum, lines) => sum + lines.length * 22 + 6, 0) + 16;
+  }
+  if (followUpLines.length) {
+    totalH += 34 + followUpLines.reduce((sum, lines) => sum + lines.length * 22 + 6, 0) + 16;
+  }
+  if (loadedPhotos.length) {
+    const gridRows = Math.ceil(loadedPhotos.length / 3);
+    totalH += 36 + gridRows * 214 + Math.max(0, gridRows - 1) * 14 + 20;
+  }
+  totalH += 56; // footer + bottom margin
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = Math.max(480, totalH);
+  const ctx = canvas.getContext('2d');
+
+  // Fondo blanco limpio estilo ficha impresa
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Encabezado
+  let y = 34;
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#0284c7';
+  ctx.font = '800 28px "Manrope", Arial, sans-serif';
+  ctx.fillText('WiFi-MEX · Ficha de Servicio', padX, y);
+  ctx.fillStyle = '#475569';
+  ctx.font = '500 15px "Inter", Arial, sans-serif';
+  ctx.fillText(`Generada el ${sheet.generatedAtText}`, padX, y + 36);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '800 24px "Manrope", Arial, sans-serif';
+  ctx.fillText(sheet.folio, width - padX, y);
+
+  // Píldora de estado
+  ctx.font = '700 14px "Inter", Arial, sans-serif';
+  const pillW = Math.ceil(ctx.measureText(sheet.statusLabel).width + 26);
+  const pillH = 28;
+  const pillX = width - padX - pillW;
+  const pillY = y + 34;
+  ctx.fillStyle = sheet.isUnresolvable ? '#fee2e2' : (sheet.isCompleted ? '#dcfce7' : '#e0f2fe');
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(pillX, pillY, pillW, pillH, 14);
+  else ctx.rect(pillX, pillY, pillW, pillH);
+  ctx.fill();
+  ctx.fillStyle = sheet.isUnresolvable ? '#b91c1c' : (sheet.isCompleted ? '#15803d' : '#0369a1');
+  ctx.textAlign = 'center';
+  ctx.fillText(sheet.statusLabel, pillX + pillW / 2, pillY + 7);
+  ctx.textAlign = 'left';
+
+  y += 74;
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(padX, y, innerW, 3);
+  y += 22;
+
+  // Tabla de campos (mismo formato que la ficha)
+  rowLayouts.forEach(row => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(padX, y, colLabelW, row.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(padX + colLabelW, y, colValueW, row.height);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padX + 0.5, y + 0.5, colLabelW, row.height);
+    ctx.strokeRect(padX + colLabelW + 0.5, y + 0.5, colValueW - 1, row.height);
+
+    ctx.fillStyle = '#334155';
+    ctx.font = '700 15px "Inter", Arial, sans-serif';
+    row.labelLines.forEach((line, idx) => {
+      ctx.fillText(line, padX + cellPadX, y + cellPadY + idx * lineHeight);
+    });
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '500 16px "Inter", Arial, sans-serif';
+    row.valueLines.forEach((line, idx) => {
+      ctx.fillText(line, padX + colLabelW + cellPadX, y + cellPadY + idx * lineHeight);
+    });
+
+    y += row.height;
+  });
+
+  y += 18;
+  const drawSectionHeading = title => {
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(padX, y + 2, 4, 20);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '800 17px "Manrope", Arial, sans-serif';
+    ctx.fillText(title, padX + 12, y + 2);
+    y += 32;
+  };
+
+  if (matLines.length) {
+    drawSectionHeading('Materiales utilizados');
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '500 15px "Inter", Arial, sans-serif';
+    matLines.forEach(lines => {
+      lines.forEach(line => { ctx.fillText(line, padX + 12, y); y += 22; });
+      y += 6;
+    });
+    y += 10;
+  }
+
+  if (followUpLines.length) {
+    drawSectionHeading('Bitácora reciente');
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '500 15px "Inter", Arial, sans-serif';
+    followUpLines.forEach(lines => {
+      lines.forEach(line => { ctx.fillText(line, padX + 12, y); y += 22; });
+      y += 6;
+    });
+    y += 10;
+  }
+
+  if (loadedPhotos.length) {
+    drawSectionHeading(`Evidencias adjuntas (${loadedPhotos.length})`);
+    const cols = 3;
+    const gap = 14;
+    const cellW = Math.floor((innerW - gap * (cols - 1)) / cols);
+    const cellH = 214;
+    loadedPhotos.forEach((img, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const x = padX + col * (cellW + gap);
+      const cy = y + row * (cellH + gap);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(x, cy, cellW, cellH);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, cy + 0.5, cellW - 1, cellH - 1);
+      const padImg = 6;
+      const maxW = cellW - padImg * 2;
+      const maxH = cellH - padImg * 2;
+      const scale = Math.min(maxW / img.width, maxH / img.height);
+      const dw = Math.max(1, Math.round(img.width * scale));
+      const dh = Math.max(1, Math.round(img.height * scale));
+      ctx.drawImage(img, x + Math.round((cellW - dw) / 2), cy + Math.round((cellH - dh) / 2), dw, dh);
+    });
+    const gridRows = Math.ceil(loadedPhotos.length / cols);
+    y += gridRows * cellH + Math.max(0, gridRows - 1) * gap + 18;
+  }
+
+  // Pie de comprobante
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(padX, y, innerW, 1);
+  y += 12;
+  ctx.fillStyle = '#64748b';
+  ctx.font = '600 14px "Inter", Arial, sans-serif';
+  ctx.fillText('WiFi-MEX NetOps · Comprobante operativo', padX, y);
+  ctx.textAlign = 'right';
+  ctx.fillText(`Folio ${sheet.folio}`, width - padX, y);
+  ctx.textAlign = 'left';
+
+  return { canvas, folio: sheet.folio };
+}
+
+async function shareOrderDetailWhatsApp(orderId, triggerBtn = null) {
+  let order = (state.workOrders || []).find(w => w.id === orderId && !w.deletedAt);
+  if (!order && typeof loadNotificationOrder === 'function') {
+    order = await loadNotificationOrder(orderId);
+  }
+  if (!order) {
+    notify('No se encontró la orden para compartir.', 'err');
     return;
   }
-  const frame = document.createElement('iframe');
-  frame.style.position = 'fixed';
-  frame.style.right = '0';
-  frame.style.bottom = '0';
-  frame.style.width = '0';
-  frame.style.height = '0';
-  frame.style.border = '0';
-  document.body.appendChild(frame);
-  const fdoc = frame.contentWindow?.document;
-  if (fdoc) {
-    fdoc.open();
-    fdoc.write(sheetHtml);
-    fdoc.close();
+  const btn = triggerBtn || document.querySelector('.order-whatsapp-share-btn');
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Generando imagen...';
+  }
+  try {
+    const { canvas, folio } = await createOrderDetailSheetImage(order);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('No se pudo generar la imagen de la ficha.');
+    const safeFolio = String(folio || orderId).replace(/[^a-zA-Z0-9_-]/g, '-');
+    const fileName = `ficha-${safeFolio}.png`;
+    let file;
+    try {
+      file = new File([blob], fileName, { type: 'image/png' });
+    } catch (_) {
+      file = blob;
+      file.name = fileName;
+    }
+
+    const isMobile = typeof window !== 'undefined' && (
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '') ||
+      (window.innerWidth > 0 && window.innerWidth <= 820)
+    );
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      let canShareFile = true;
+      if (typeof navigator.canShare === 'function') {
+        try { canShareFile = navigator.canShare({ files: [file] }); } catch (_) { canShareFile = true; }
+      }
+      if (canShareFile) {
+        try {
+          await navigator.share({ files: [file] });
+          return;
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') return;
+        }
+      }
+    }
+
+    let copiedImage = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem !== 'undefined') {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        copiedImage = true;
+      } catch (_) {}
+    }
+
+    if (isMobile) {
+      notify(copiedImage ? 'Imagen de la ficha copiada. Abre WhatsApp para enviarla.' : 'Abre WhatsApp para compartir la imagen.', 'ok');
+      setTimeout(() => { try { window.location.href = 'whatsapp://send'; } catch (_) {} }, 350);
+      return;
+    }
+
+    if (copiedImage) {
+      notify('Imagen de la ficha copiada al portapapeles. Pégala en WhatsApp Web con Ctrl+V.', 'ok');
+      setTimeout(() => { try { window.open('https://web.whatsapp.com', '_blank'); } catch (_) {} }, 350);
+      return;
+    }
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
     setTimeout(() => {
-      try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (_) {}
-      setTimeout(() => frame.remove(), 2500);
-    }, 350);
+      try { document.body.removeChild(link); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 2000);
+    notify('Imagen de la ficha descargada para enviarla por WhatsApp Web.', 'ok');
+    setTimeout(() => { try { window.open('https://web.whatsapp.com', '_blank'); } catch (_) {} }, 350);
+  } catch (err) {
+    if (err?.name !== 'AbortError') notify(err?.message || 'No se pudo compartir la imagen de la ficha.', 'err');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
   }
 }
 
@@ -1437,7 +1715,7 @@ function renderOrderFooterActions(order) {
           ${canEditIpFooter ? `<button type="button" class="btn bc" onclick="openEditResidentialIpModal('${orderEscape(order.id)}')">✎ Editar IP / Serie</button>` : ''}
         </div>
         <div class="footer-actions-right">
-          <button type="button" class="btn bgh" onclick="printOrderDetailSheet('${orderEscape(order.id)}')" title="Imprimir o guardar ficha PDF"><svg class="ui-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Imprimir ficha</button>
+          <button type="button" class="btn order-whatsapp-share-btn" onclick="shareOrderDetailWhatsApp('${orderEscape(order.id)}', this)" title="Generar imagen de la ficha y enviar por WhatsApp"><svg class="ui-svg-icon btn-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.8a8.5 8.5 0 0 1-12.6 7.4L3 20l.9-4.7a8.5 8.5 0 1 1 16.6-3.5Z"/><path d="M8.3 8.2c.2-.5.5-.5.8-.5h.5c.2 0 .4.1.5.4l.7 1.6c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .6.5.8 1.2 1.4 2 1.8.2.1.4.1.6-.1l.7-.8c.2-.2.4-.2.6-.1l1.5.7c.2.1.4.3.4.5 0 .4-.2 1-.6 1.3-.4.4-1.1.7-1.9.5-1-.2-2.2-.8-3.4-1.8-1-.9-1.7-2-1.9-2.9-.2-1 .1-1.8.5-2.4Z"/></svg> Enviar por WhatsApp</button>
           <button type="button" class="btn bgh" onclick="requestCloseOrderReport()">Cerrar</button>
         </div>
       </div>
@@ -1635,7 +1913,7 @@ function renderOrderFooterActions(order) {
       </div>
       <div class="footer-actions-right">
         ${closureButtonsHtml}
-        <button type="button" class="btn bgh" onclick="printOrderDetailSheet('${orderEscape(order.id)}')" title="Imprimir o guardar ficha PDF"><svg class="ui-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Imprimir</button>
+        <button type="button" class="btn order-whatsapp-share-btn" onclick="shareOrderDetailWhatsApp('${orderEscape(order.id)}', this)" title="Generar imagen de la ficha y enviar por WhatsApp"><svg class="ui-svg-icon btn-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.8a8.5 8.5 0 0 1-12.6 7.4L3 20l.9-4.7a8.5 8.5 0 1 1 16.6-3.5Z"/><path d="M8.3 8.2c.2-.5.5-.5.8-.5h.5c.2 0 .4.1.5.4l.7 1.6c.1.2.1.4-.1.6l-.5.6c-.2.2-.2.4 0 .6.5.8 1.2 1.4 2 1.8.2.1.4.1.6-.1l.7-.8c.2-.2.4-.2.6-.1l1.5.7c.2.1.4.3.4.5 0 .4-.2 1-.6 1.3-.4.4-1.1.7-1.9.5-1-.2-2.2-.8-3.4-1.8-1-.9-1.7-2-1.9-2.9-.2-1 .1-1.8.5-2.4Z"/></svg> Enviar por WhatsApp</button>
         <button type="button" class="btn bgh net-btn-close-chat" onclick="requestCloseOrderReport()" title="Cerrar ventana">Cerrar</button>
       </div>
     </div>
@@ -2592,7 +2870,7 @@ async function openOrderTechnicianReport(orderId) {
           : `${orderReportField('user', 'Registrado por', renderUserColorChip(order.createdByName || order.createdByUsername || 'Sin registro', order.createdById), { raw: true })}${completed && report.completedByName ? orderReportField('user', 'Técnico que solucionó', report.completedByName) : ''}`}
         ${sameInstallDay && isResCompletedSummary
           ? orderReportField('calendar', 'Fecha de instalación', new Date(report.completedAt || order.createdAt).toLocaleString('es-MX'))
-          : `${orderReportField('calendar', 'Fecha de registro', order.createdAt ? new Date(order.createdAt).toLocaleString('es-MX') : 'Sin fecha')}${completed && report.completedAt ? orderReportField('calendar', 'Fecha de solución', new Date(report.completedAt).toLocaleDateString('es-MX')) : ''}`}
+          : `${orderReportField('calendar', 'Fecha de registro', order.createdAt ? new Date(order.createdAt).toLocaleString('es-MX') : 'Sin fecha')}${completed && report.completedAt ? orderReportField('calendar', 'Fecha de solución', new Date(report.completedAt).toLocaleString('es-MX')) : ''}`}
         ${order.updatedAt && order.updatedAt !== order.createdAt ? orderReportField('clock', 'Última edición', `${new Date(order.updatedAt).toLocaleString('es-MX')}${order.updatedByName ? ` por ${renderUserColorChip(order.updatedByName, order.updatedById)}` : ''}`, { raw: true }) : ''}
         ${!isResCompletedSummary ? orderReportField('work', 'Tipo de trabajo', getOrderDisplayType(order)) : ''}
         ${orderReportField('flag', 'Prioridad', pl(order.priority || 'media'))}
@@ -5425,6 +5703,7 @@ if (typeof window !== 'undefined') {
   window.openEditResidentialAdminModal = openEditResidentialAdminModal;
   window.saveEditedResidentialAdminData = saveEditedResidentialAdminData;
   window.exportOrdersToCsv = exportOrdersToCsv;
-  window.printOrderDetailSheet = printOrderDetailSheet;
+  window.createOrderDetailSheetImage = createOrderDetailSheetImage;
+  window.shareOrderDetailWhatsApp = shareOrderDetailWhatsApp;
   window.isResidentialMissingAdminData = isResidentialMissingAdminData;
 }

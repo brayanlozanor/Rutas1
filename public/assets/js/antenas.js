@@ -83,6 +83,8 @@ function buildAntennaPriorityIndex() {
 
   (state.workOrders || []).forEach(order => {
     if (!isOpenOrder(order)) return;
+    if (order.detailKind === 'network' || order.detailKind === 'residential') return;
+    if (typeof isNonRealDetailCategory === 'function' && isNonRealDetailCategory(order.category)) return;
 
     // Un detalle con nodeId pertenece al nodo, aunque conserve equipmentId
     // para recordar la antena de origen. La tarjeta de antena solo cuenta

@@ -2467,7 +2467,7 @@ function openTechnicianCompletionSummary(detail) {
         getStopDetails(stop).forEach(item => detailsById.set(item.id, item));
         getStopResolvedHistory(stop).forEach(item => detailsById.set(item.id, item));
     });
-    const dayDetails = Array.from(detailsById.values());
+    const dayDetails = Array.from(detailsById.values()).filter(item => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(item?.category));
     const completed = dayDetails.filter(item => ['completada', 'no_realizado'].includes(item.status || '')).length;
     const pending = Math.max(0, dayDetails.length - completed);
     const report = detail.technicianReport || {};
@@ -2829,7 +2829,7 @@ function getTechnicianDayProgressSummary(dateKey) {
             if (typeof getStopDetails === 'function') getStopDetails(s).forEach(d => detailsMap.set(d.id, d));
             if (typeof getStopResolvedHistory === 'function') getStopResolvedHistory(s).forEach(d => detailsMap.set(d.id, d));
         });
-        const list = Array.from(detailsMap.values());
+        const list = Array.from(detailsMap.values()).filter(d => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(d?.category));
         if (!list.length) return null;
         const completed = list.filter(d => ['completada', 'no_realizado'].includes(d.status || '')).length;
         const pending = Math.max(0, list.length - completed);

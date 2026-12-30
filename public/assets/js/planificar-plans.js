@@ -386,11 +386,19 @@ function renderSidebarPlanSummary(stops) {
 
     validStops.forEach(s => {
         const details = getStopDetails(s);
-        totalDetails += details.length;
-        const resolved = details.filter(d => ['completada', 'no_realizado'].includes(d.status || ''));
-        completedDetails += resolved.length;
-        if (s.completedAt || (details.length > 0 && resolved.length === details.length)) {
-            completedStops++;
+        const prog = typeof getStopProgress === 'function' ? getStopProgress(s) : null;
+        if (prog) {
+            totalDetails += prog.total;
+            completedDetails += prog.done;
+            if (s.completedAt || prog.complete) completedStops++;
+        } else {
+            const countable = details.filter(d => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(d?.category));
+            totalDetails += countable.length;
+            const resolved = countable.filter(d => ['completada', 'no_realizado'].includes(d.status || ''));
+            completedDetails += resolved.length;
+            if (s.completedAt || (details.length > 0 && details.every(d => ['completada', 'no_realizado'].includes(d.status || '')))) {
+                completedStops++;
+            }
         }
 
         const eq = s.equipmentId ? (state.equipment || []).find(e => e.id === s.equipmentId && !e.deletedAt) : null;
@@ -926,7 +934,9 @@ function renderStopCard(stop, day, index) {
     }
 
     const doneClass = progress.complete || stop.adminReleasedAt ? 'done' : '';
+    const countablePendingCount = Number.isFinite(Number(progress?.pending)) ? progress.pending : pendingDetails.filter(d => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(d?.category)).length;
     const resolved = getStopResolvedHistory(stop);
+    const countableResolvedCount = resolved.filter(d => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(d?.category)).length;
     const resolvedOpen = expandedResolvedStops.has(stop.id);
     const compactStop = !isTechnicianPlanView();
     const isTech = isTechnicianPlanView();
@@ -997,11 +1007,11 @@ function renderStopCard(stop, day, index) {
             ${!isTechnicianPlanView() && resolved.length ? `<div class="stop-resolved-panel" id="plan-stop-resolved-${escapeAttr(stop.id)}" ${resolvedOpen ? '' : 'hidden'}>${resolved.map(detail => renderPlanDetailRow(detail, stop, day, true)).join('')}</div>` : ''}
             <div class="stop-actions">
                 ${isTechnicianPlanView() ? `
-                <button type="button" class="btn bsm bgh stop-action-pending" title="${pendingOpen ? 'Ocultar' : `Pendientes (${pendingDetails.length})`}" aria-label="${pendingOpen ? 'Ocultar' : `Pendientes (${pendingDetails.length})`}" aria-controls="plan-stop-details-${escapeAttr(stop.id)}" aria-expanded="${pendingOpen ? 'true' : 'false'}" data-pending-count="${pendingDetails.length}" onclick="togglePlanStopDetails('${escapeAttr(stop.id)}')">${pendingOpen ? 'Ocultar' : `Pendientes (${pendingDetails.length})`}</button>
-                ${resolved.length ? `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed ${expandedCompletedStopId === stop.id ? 'active' : ''}" title="${expandedCompletedStopId === stop.id ? 'Ocultar' : `Completados (${resolved.length})`}" aria-label="${expandedCompletedStopId === stop.id ? 'Ocultar' : `Completados (${resolved.length})`}" aria-controls="plan-stop-completed-${escapeAttr(stop.id)}" aria-expanded="${expandedCompletedStopId === stop.id ? 'true' : 'false'}" data-completed-count="${resolved.length}" onclick="toggleTechnicianCompleted('${escapeAttr(stop.id)}')">${expandedCompletedStopId === stop.id ? 'Ocultar' : `Completados (${resolved.length})`}</button>` : `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed" title="0 completados" aria-label="0 completados" disabled data-completed-count="0">0 completados</button>`}
+                <button type="button" class="btn bsm bgh stop-action-pending" title="${pendingOpen ? 'Ocultar' : `Pendientes (${countablePendingCount})`}" aria-label="${pendingOpen ? 'Ocultar' : `Pendientes (${countablePendingCount})`}" aria-controls="plan-stop-details-${escapeAttr(stop.id)}" aria-expanded="${pendingOpen ? 'true' : 'false'}" data-pending-count="${countablePendingCount}" onclick="togglePlanStopDetails('${escapeAttr(stop.id)}')">${pendingOpen ? 'Ocultar' : `Pendientes (${countablePendingCount})`}</button>
+                ${resolved.length ? `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed ${expandedCompletedStopId === stop.id ? 'active' : ''}" title="${expandedCompletedStopId === stop.id ? 'Ocultar' : `Completados (${countableResolvedCount})`}" aria-label="${expandedCompletedStopId === stop.id ? 'Ocultar' : `Completados (${countableResolvedCount})`}" aria-controls="plan-stop-completed-${escapeAttr(stop.id)}" aria-expanded="${expandedCompletedStopId === stop.id ? 'true' : 'false'}" data-completed-count="${countableResolvedCount}" onclick="toggleTechnicianCompleted('${escapeAttr(stop.id)}')">${expandedCompletedStopId === stop.id ? 'Ocultar' : `Completados (${countableResolvedCount})`}</button>` : `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed" title="0 completados" aria-label="0 completados" disabled data-completed-count="0">0 completados</button>`}
                 ` : `
-                <button type="button" class="btn bsm bgh stop-action-pending" title="${pendingOpen ? 'Ocultar detalles pendientes' : `Ver detalles pendientes (${pendingDetails.length})`}" aria-label="${pendingOpen ? 'Ocultar pendientes' : `Pendientes (${pendingDetails.length})`}" aria-controls="plan-stop-details-${escapeAttr(stop.id)}" aria-expanded="${pendingOpen ? 'true' : 'false'}" data-pending-count="${pendingDetails.length}" onclick="togglePlanStopDetails('${escapeAttr(stop.id)}')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${pendingOpen ? 'Ocultar' : 'Pendientes'}</span><span class="stop-action-count">${pendingDetails.length}</span></button>
-                ${resolved.length ? `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed ${resolvedOpen ? 'active' : ''}" title="${resolvedOpen ? 'Ocultar detalles completados' : `Ver detalles completados (${resolved.length})`}" aria-label="${resolvedOpen ? 'Ocultar completados' : `Completados (${resolved.length})`}" aria-controls="plan-stop-resolved-${escapeAttr(stop.id)}" aria-expanded="${resolvedOpen ? 'true' : 'false'}" data-completed-count="${resolved.length}" onclick="toggleResolvedStop('${escapeAttr(stop.id)}')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>${resolvedOpen ? 'Ocultar' : 'Completados'}</span><span class="stop-action-count">${resolved.length}</span></button>` : `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed" title="0 detalles completados" aria-label="0 completados" disabled data-completed-count="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Completados</span><span class="stop-action-count">0</span></button>`}
+                <button type="button" class="btn bsm bgh stop-action-pending" title="${pendingOpen ? 'Ocultar detalles pendientes' : `Ver detalles pendientes (${countablePendingCount})`}" aria-label="${pendingOpen ? 'Ocultar pendientes' : `Pendientes (${countablePendingCount})`}" aria-controls="plan-stop-details-${escapeAttr(stop.id)}" aria-expanded="${pendingOpen ? 'true' : 'false'}" data-pending-count="${countablePendingCount}" onclick="togglePlanStopDetails('${escapeAttr(stop.id)}')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${pendingOpen ? 'Ocultar' : 'Pendientes'}</span><span class="stop-action-count">${countablePendingCount}</span></button>
+                ${resolved.length ? `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed ${resolvedOpen ? 'active' : ''}" title="${resolvedOpen ? 'Ocultar detalles completados' : `Ver detalles completados (${countableResolvedCount})`}" aria-label="${resolvedOpen ? 'Ocultar completados' : `Completados (${countableResolvedCount})`}" aria-controls="plan-stop-resolved-${escapeAttr(stop.id)}" aria-expanded="${resolvedOpen ? 'true' : 'false'}" data-completed-count="${countableResolvedCount}" onclick="toggleResolvedStop('${escapeAttr(stop.id)}')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>${resolvedOpen ? 'Ocultar' : 'Completados'}</span><span class="stop-action-count">${countableResolvedCount}</span></button>` : `<button type="button" class="btn bsm plan-resolved-toggle stop-action-completed" title="0 detalles completados" aria-label="0 completados" disabled data-completed-count="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Completados</span><span class="stop-action-count">0</span></button>`}
                 ${canManagePlanStops() ? `<button class="btn bsm stop-action-delete" title="Eliminar parada" aria-label="Eliminar parada" onclick="deleteStop('${day}','${stop.id}')">${stopActionIcon('delete')}</button>` : ''}
                 `}
             </div>

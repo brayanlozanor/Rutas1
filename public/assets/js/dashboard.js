@@ -13,7 +13,14 @@ let dashboardGlobalStats={};
 let dashboardTooltipBound=false;
 const dashboardGlobal=typeof window!=='undefined'?window:globalThis;
 dashboardGlobal.dashboardSelectedDetailKind=dashboardSelectedDetailKind;
-const DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES=new Set(['instalacion','nueva_instalacion','instalacion_nueva','antena_inalambrica_proposito','reubicacion_antena','reubicacion','resurtir_antena','surtir_antena','solicitud_respaldo','solicitud_de_respaldo','otro']);
+const DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES=new Set([
+  'instalacion','nueva_instalacion','instalacion_nueva','nueva instalacion','instalacion nueva',
+  'antena_inalambrica_proposito','inalambrica a proposito','antena inalambrica a proposito',
+  'reubicacion_antena','reubicacion','reubicacion de antena',
+  'resurtir_antena','surtir_antena','resurtir antena',
+  'solicitud_respaldo','solicitud_de_respaldo','solicitud de respaldo',
+  'otro'
+]);
 function dashboardOperationsParams(){const selected=document.getElementById('dashboard-from')?.value||dashboardDateKey();const selectedDate=new Date(`${selected}T00:00:00`);const now=new Date();const previousMonth=new Date(now.getFullYear(),now.getMonth()-1,1);const from=new Date(Math.min(selectedDate.getTime(),previousMonth.getTime()));const toKey=document.getElementById('dashboard-to')?.value||dashboardDateKey();const toDate=new Date(`${toKey}T00:00:00`);toDate.setDate(toDate.getDate()+1);const tomorrow=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);const base={scoped:'1',windowed:'1',dashboardLite:'1',limit:500,detailKind:dashboardSelectedDetailKind||'physical'};if(dashboardSelectedDetailKind!=='residential'){base.from=from.toISOString();base.to=new Date(Math.max(toDate.getTime(),tomorrow.getTime())).toISOString();}return base;}
 const previousDashboardDataPartParams=dashboardGlobal.netopsGetDataPartParams;
 dashboardGlobal.netopsGetDataPartParams=part=>part==='operations'?dashboardOperationsParams():part==='people'?{scoped:'1'}:previousDashboardDataPartParams?.(part);
@@ -50,21 +57,26 @@ async function loadDashboardData(shouldRender = true, initialPage = null) {
     } catch (_) {}
     if (shouldRender) renderAdminDashboard();
   } catch (error) {
+    const isOfflineErr = typeof isOfflineOrNetworkFailure === 'function'
+      ? isOfflineOrNetworkFailure(error)
+      : (typeof navigator !== 'undefined' && navigator.onLine === false);
     let restored = false;
-    try {
-      const raw = localStorage.getItem('netops_dashboard_cache_v1_' + (dashboardSelectedDetailKind || 'physical'));
-      if (raw) {
-        const cached = JSON.parse(raw);
-        if (cached && Array.isArray(cached.workOrders)) {
-          dashboardGlobalStats = {...(cached.stats || {})};
-          state.workOrders = cached.workOrders;
-          restored = true;
-          if (shouldRender) renderAdminDashboard();
+    if (isOfflineErr) {
+      try {
+        const raw = localStorage.getItem('netops_dashboard_cache_v1_' + (dashboardSelectedDetailKind || 'physical'));
+        if (raw) {
+          const cached = JSON.parse(raw);
+          if (cached && Array.isArray(cached.workOrders)) {
+            dashboardGlobalStats = {...(cached.stats || {})};
+            state.workOrders = cached.workOrders;
+            restored = true;
+            if (shouldRender) renderAdminDashboard();
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     if (sequence === dashboardLoadSequence && typeof notify === 'function') {
-      notify(restored ? 'Sin conexión. Mostrando último resumen guardado.' : (typeof describeSyncError === 'function' ? describeSyncError(error) : String(error)), restored ? 'warn' : 'err');
+      notify(isOfflineErr && restored ? 'Sin conexión. Mostrando último resumen guardado.' : (typeof describeSyncError === 'function' ? describeSyncError(error) : String(error)), isOfflineErr && restored ? 'warn' : 'err');
     }
   }
 }
@@ -315,8 +327,12 @@ function dashboardMatchesDetailKind(detail) {
   if (dashboardSelectedDetailKind === 'residential') {
     return kind === 'residential';
   }
-  const category = String(typeof getOrderCategory === 'function' ? getOrderCategory(detail) : (detail?.category || '')).trim().toLowerCase();
-  return kind !== 'network' && kind !== 'residential' && !DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES.has(category);
+  const rawCat = detail?.category !== undefined && detail?.category !== null ? String(detail.category) : '';
+  const normalizedCat = rawCat.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  const isExcluded = typeof isNonRealDetailCategory === 'function'
+    ? isNonRealDetailCategory(rawCat)
+    : DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES.has(normalizedCat);
+  return kind !== 'network' && kind !== 'residential' && !isExcluded;
 }
 
 function dashboardIsPhysical(detail) {

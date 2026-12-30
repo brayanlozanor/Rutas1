@@ -11,7 +11,7 @@ assert.match(planning, /nodeCode:\s*isDetail \? \(selectedNode\?\.nodeCode \|\| 
 assert.match(orders, /getOrderCategory\(order\) === 'instalacion' \? 'Completado' : '(?:Solucionado|Concluido)'/);
 assert.match(orders, /node\?\.town \|\| order\.town \|\| order\.nodeName/);
 assert.match(orders, /includeMapCatalog:\s*\(!\(state\.nodes \|\| \[\]\)\.length/);
-assert.match(dashboard, /DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES\.has\(category\)/);
+assert.match(dashboard, /DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES\.has\((?:category|normalizedCat)\)/);
 assert.match(store, /status:isInstallation\?'completada':row\.status/);
 assert.match(store, /const status=isInstallation\?'completada':text\(rec\.status,\s*'pendiente'\)/);
 assert.match(store, /SELECT n\.id, n\.node_code, n\.town,/);

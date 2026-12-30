@@ -2385,6 +2385,12 @@ function renderTechnicianRouteOverview() {
         const details = getStopDetails(stop);
         const pendingDetails = sortPendingPlanDetails(details.filter(d => isDetailPendingInStop(d, stop)));
         const completedDetails = details.filter(d => isDetailCompletedInStop(d, stop));
+        const countablePendingCount = Number.isFinite(Number(progress?.pending))
+            ? progress.pending
+            : pendingDetails.filter(d => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(d?.category)).length;
+        const countableCompletedCount = Number.isFinite(Number(progress?.done))
+            ? progress.done
+            : completedDetails.filter(d => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(d?.category)).length;
 
         let currentSubtab = techStopSubtabs.get(stop.id);
         if (!currentSubtab) {
@@ -2396,10 +2402,10 @@ function renderTechnicianRouteOverview() {
             <div class="tech-route-stop-expanded-details" id="tech-stop-expanded-${escapeAttr(stop.id)}">
                 <div class="tech-expanded-tabs-bar">
                     <button type="button" class="tech-stop-subtab ${currentSubtab === 'pending' ? 'active' : ''}" onclick="event.stopPropagation();setTechnicianStopSubtab('${escapeAttr(stop.id)}','pending')">
-                        Pendientes (${pendingDetails.length})
+                        Pendientes (${countablePendingCount})
                     </button>
                     <button type="button" class="tech-stop-subtab ${currentSubtab === 'completed' ? 'active' : ''}" onclick="event.stopPropagation();setTechnicianStopSubtab('${escapeAttr(stop.id)}','completed')">
-                        Completados (${completedDetails.length})
+                        Completados (${countableCompletedCount})
                     </button>
                 </div>
                 ${activeList.length ? activeList.map(detail => {

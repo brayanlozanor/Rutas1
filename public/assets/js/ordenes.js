@@ -220,7 +220,14 @@ const ORDER_CATEGORIES_BY_KIND = {
 };
 const ORDER_CATEGORIES = [...ORDER_CATEGORIES_BY_KIND.physical, ...ORDER_CATEGORIES_BY_KIND.residential, ...ORDER_CATEGORIES_BY_KIND.network, ...ORDER_CATEGORIES_BY_KIND.support_to_attention];
 const NETWORK_MODEM_DETAIL_CATEGORY = 'detalle_modem_red';
-const PHYSICAL_STATS_EXCLUDED_CATEGORIES = new Set(['instalacion', 'nueva_instalacion', 'instalacion_nueva', 'reubicacion_antena', 'reubicacion', 'resurtir_antena', 'surtir_antena', 'solicitud_respaldo', 'solicitud_de_respaldo', 'antena_inalambrica_proposito', 'otro']);
+const PHYSICAL_STATS_EXCLUDED_CATEGORIES = new Set([
+  'instalacion', 'nueva_instalacion', 'instalacion_nueva', 'nueva instalacion', 'instalacion nueva',
+  'reubicacion_antena', 'reubicacion', 'reubicacion de antena',
+  'resurtir_antena', 'surtir_antena', 'resurtir antena',
+  'solicitud_respaldo', 'solicitud_de_respaldo', 'solicitud de respaldo',
+  'antena_inalambrica_proposito', 'inalambrica a proposito', 'antena inalambrica a proposito',
+  'otro'
+]);
 
 function isNetworkModemDetailCategory(category) {
   return String(category || '').trim().toLowerCase() === NETWORK_MODEM_DETAIL_CATEGORY;
@@ -345,36 +352,43 @@ async function loadOrderPage({ scroll = false, silent = false } = {}) {
     else if (preLoadScroll) restoreOrderScrollState(preLoadScroll);
     return true;
   } catch (error) {
+    const isOfflineError = typeof isOfflineOrNetworkFailure === 'function'
+      ? isOfflineOrNetworkFailure(error)
+      : (typeof navigator !== 'undefined' && navigator.onLine === false);
     let restoredFromCache = false;
-    try {
-      const rawCached = localStorage.getItem(orderPageCacheKey());
-      if (rawCached) {
-        const cached = JSON.parse(rawCached);
-        if (cached && Array.isArray(cached.workOrders) && cached.workOrders.length > 0) {
-          state.workOrders = cached.workOrders;
-          if (Array.isArray(cached.nodes) && cached.nodes.length) state.nodes = cached.nodes;
-          if (cached.pageMeta) {
-            window.netopsPageMeta = window.netopsPageMeta || {};
-            window.netopsPageMeta.operations = cached.pageMeta;
+    if (isOfflineError) {
+      try {
+        const rawCached = localStorage.getItem(orderPageCacheKey());
+        if (rawCached) {
+          const cached = JSON.parse(rawCached);
+          if (cached && Array.isArray(cached.workOrders) && cached.workOrders.length > 0) {
+            state.workOrders = cached.workOrders;
+            if (Array.isArray(cached.nodes) && cached.nodes.length) state.nodes = cached.nodes;
+            if (cached.pageMeta) {
+              window.netopsPageMeta = window.netopsPageMeta || {};
+              window.netopsPageMeta.operations = cached.pageMeta;
+            }
+            if (typeof _previousStateSaved !== 'undefined' && _previousStateSaved) {
+              _previousStateSaved.workOrders = cloneData(state.workOrders);
+            }
+            renderOrderFilterMenus();
+            renderWOs();
+            restoredFromCache = true;
           }
-          if (typeof _previousStateSaved !== 'undefined' && _previousStateSaved) {
-            _previousStateSaved.workOrders = cloneData(state.workOrders);
-          }
-          renderOrderFilterMenus();
-          renderWOs();
-          restoredFromCache = true;
         }
-      }
-    } catch (e) { }
+      } catch (e) { }
+    }
 
     if (sequence === orderLoadSequence) {
-      if (restoredFromCache) {
+      if (isOfflineError && restoredFromCache) {
         notify('Sin conexión a internet. Mostrando los últimos datos confirmados.', 'warn');
       } else {
         notify(describeSyncError(error), 'err');
-        state.workOrders = state.workOrders || [];
-        renderOrderFilterMenus();
-        renderWOs();
+        if (!restoredFromCache) {
+          state.workOrders = state.workOrders || [];
+          renderOrderFilterMenus();
+          renderWOs();
+        }
       }
     }
     return restoredFromCache;
@@ -3011,17 +3025,34 @@ function getOrderTown(order) {
 
 function renderOrderStats() {
   const all = (state.workOrders || []).filter(w => !w.deletedAt);
+  const isPhysicalExcluded = w => typeof isNonRealDetailCategory === 'function'
+    ? isNonRealDetailCategory(w?.category)
+    : PHYSICAL_STATS_EXCLUDED_CATEGORIES.has(String(w?.category || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
   const counted = activeOrderDetailKind === 'physical'
-    ? all.filter(w => !PHYSICAL_STATS_EXCLUDED_CATEGORIES.has(String(getOrderCategory(w) || '').toLowerCase()))
+    ? all.filter(w => !isPhysicalExcluded(w))
     : all;
   const remote = window.netopsPageMeta?.operations?.stats || {};
   const set = (id, v) => {
     const el = document.getElementById(id);
     if (el) el.textContent = v;
   };
+  const pendingValue = Number.isFinite(Number(remote.pending))
+    ? Number(remote.pending)
+    : counted.filter(w => isOpenOrder(w) && !['no_realizado', 'concluido', 'cancelada', 'eliminada'].includes(String(w.status || '').toLowerCase())).length;
+  const excludedPendingValue = Number.isFinite(Number(remote.excludedPending))
+    ? Number(remote.excludedPending)
+    : (activeOrderDetailKind === 'physical'
+      ? all.filter(w => isPhysicalExcluded(w) && isOpenOrder(w) && !['no_realizado', 'concluido', 'cancelada', 'eliminada'].includes(String(w.status || '').toLowerCase())).length
+      : 0);
   set('wo-total', Number.isFinite(Number(remote.total)) ? Number(remote.total) : counted.length);
-  set('wo-pending', Number.isFinite(Number(remote.pending)) ? Number(remote.pending) : counted.filter(w => isOpenOrder(w)).length);
-  set('wo-critical', Number.isFinite(Number(remote.critical)) ? Number(remote.critical) : counted.filter(w => isOpenOrder(w) && (w.priority === 'muy_alta' || w.priority === 'alta')).length);
+  set('wo-pending', pendingValue);
+  const pendingCard = document.getElementById('wo-stat-pending-card');
+  if (pendingCard) {
+    pendingCard.title = (activeOrderDetailKind === 'physical' && excludedPendingValue > 0)
+      ? `Pendientes reales contabilizados: ${pendingValue} (ya se restaron ${excludedPendingValue} registro${excludedPendingValue === 1 ? '' : 's'} de categorías que no cuentan como detalle).`
+      : 'Detalles pendientes actuales';
+  }
+  set('wo-critical', Number.isFinite(Number(remote.critical)) ? Number(remote.critical) : counted.filter(w => isOpenOrder(w) && !['no_realizado', 'concluido', 'cancelada', 'eliminada'].includes(String(w.status || '').toLowerCase()) && (w.priority === 'muy_alta' || w.priority === 'alta')).length);
   set('wo-done', Number.isFinite(Number(remote.done)) ? Number(remote.done) : counted.filter(w => w.status === 'completada').length);
 
   // En Detalles físicos mostrar el contador de Detalles de red (sin mezclarlos en la tabla)
@@ -3037,11 +3068,8 @@ function renderOrderStats() {
       const netPending = Number.isFinite(Number(remoteNet?.pending))
         ? Number(remoteNet.pending)
         : networkOrders.filter(w => isOpenOrder(w) && w.status !== 'resuelto_soporte').length;
-      const netTotal = Number.isFinite(Number(remoteNet?.total))
-        ? Number(remoteNet.total)
-        : networkOrders.length;
-      networkRefEl.innerHTML = `${netPending}<span style="font-size:10px;font-weight:700;opacity:.74;margin-left:3px;">/${netTotal}</span>`;
-      networkRefCard.title = `Detalles de red: ${netPending} pendientes de ${netTotal} totales (solo contador informativo; no se listan aquí). Haz clic para abrir Detalles de red.`;
+      networkRefEl.textContent = String(netPending);
+      networkRefCard.title = `Detalles de red pendientes: ${netPending} (solo referencia; no se listan en esta tabla). Haz clic para abrir Detalles de red.`;
     }
   }
 

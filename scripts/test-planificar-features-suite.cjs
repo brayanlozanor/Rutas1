@@ -51,8 +51,8 @@ console.log('✓ Test 5 Passed: Dual Call and WhatsApp buttons appear only when 
 // Test 6: Expanded Stop Details separated by Subtabs
 console.log('Testing Subtabs for "Por resolver" vs "Completados"...');
 assert(planJs.includes('tech-expanded-tabs-bar'), 'Expanded tabs bar must exist in overview');
-assert(planJs.includes('Pendientes (${pendingDetails.length})'), 'Pendientes tab must display count');
-assert(planJs.includes('Completados (${completedDetails.length})'), 'Completados tab must display count');
+assert(planJs.includes('Pendientes (${countablePendingCount})'), 'Pendientes tab must display countable count');
+assert(planJs.includes('Completados (${countableCompletedCount})'), 'Completados tab must display countable count');
 assert(planJs.includes('setTechnicianStopSubtab'), 'setTechnicianStopSubtab function must exist');
 console.log('✓ Test 6 Passed: Stop details cleanly separated by subtabs without mixing pending and completed.');
 

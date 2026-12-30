@@ -8,7 +8,7 @@ const storeJs = fs.readFileSync('relational-store.js', 'utf8');
 const planCss = fs.readFileSync('public/assets/css/plan-ui-v2.css', 'utf8');
 
 // 1. Verify relational-store.js physical-only coverage SQL and uppercase nodes
-assert.ok(storeJs.includes("COALESCE(w.detail_kind,'physical') <> 'network'"), 'loadPlanningMapCatalog must exclude network details');
+assert.ok(storeJs.includes("COALESCE(NULLIF(trim(w.detail_kind),''),'physical') = 'physical'") || storeJs.includes("COALESCE(w.detail_kind,'physical') <> 'network'"), 'loadPlanningMapCatalog must exclude network details');
 assert.ok(storeJs.includes('async function ensureNodesUppercase(env)'), 'relational-store.js must include one-time uppercase nodes migration');
 assert.ok(storeJs.includes('upperTownText(rec.town || rec.name)'), 'upsertNode must store town in uppercase');
 

@@ -1,6 +1,6 @@
 // Service Worker de WiFiMex para Notificaciones en Celular, Escritorio, Background y Resiliencia Offline
 const CACHE_NAME = 'wifimex-netops-sw-v8';
-const STATIC_CACHE_NAME = 'wifimex-netops-static-v69';
+const STATIC_CACHE_NAME = 'wifimex-netops-static-v73';
 const EVIDENCE_CACHE_NAME = 'wifimex-tech-evidence-v1';
 const CORE_STATIC_ASSETS = [
   '/manifest.webmanifest',

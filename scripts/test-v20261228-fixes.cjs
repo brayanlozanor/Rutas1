@@ -940,7 +940,7 @@ function makeD1Shim(sqlite) {
   const antenasHtml = fs.readFileSync(path.join(root, 'public/antenas.html'), 'utf8');
   const nodosHtml = fs.readFileSync(path.join(root, 'public/nodos.html'), 'utf8');
   assert.ok(!antenasHtml.includes('openTrashModal()') && !nodosHtml.includes('openTrashModal()'), 'antenas.html & nodos.html must NOT include Papelera button per user request');
-  assert.ok(ordenesModalsSrc.includes('function printOrderDetailSheet('), 'ordenes-modals.js must implement printOrderDetailSheet');
+  assert.ok(ordenesModalsSrc.includes('async function shareOrderDetailWhatsApp(') && ordenesModalsSrc.includes('async function createOrderDetailSheetImage('), 'ordenes-modals.js must implement WhatsApp image share instead of printOrderDetailSheet');
   assert.ok(commonSrc.includes('function downloadCsvFile(') && commonSrc.includes('function openTrashModal('), 'common.js must export CSV and Trash helpers');
   const dashboardHtml = fs.readFileSync(path.join(root, 'public/dashboard.html'), 'utf8');
   const dashboardJs = fs.readFileSync(path.join(root, 'public/assets/js/dashboard.js'), 'utf8');
@@ -1592,6 +1592,206 @@ function makeD1Shim(sqlite) {
   const r2CheckRes = await callWorker('/api/admin/migrate-evidence-r2', { method: 'POST', body: '{}' }, adminCookie);
   assert.strictEqual(r2CheckRes.status, 400);
   assert.strictEqual((await r2CheckRes.json()).errorCode, 'R2_BUCKET_NOT_CONFIGURED');
+
+  // 23. Subtract non-counting detail categories automatically from all pending counters
+  const planPlansAll = fs.readFileSync(path.join(root, 'public/assets/js/planificar-plans.js'), 'utf8');
+  const planUiAll = fs.readFileSync(path.join(root, 'public/assets/js/planificar.js'), 'utf8');
+  const planModalsAll = fs.readFileSync(path.join(root, 'public/assets/js/planificar-maps-modals.js'), 'utf8');
+
+  // 23a. Antenas buildAntennaPriorityIndex excludes non-real and network/residential orders from Detalles pendientes
+  const antCountSandbox = {
+    state: {
+      equipment: [{ id: 'eq-cnt', name: 'R-CNT', linkedNodeIds: [] }],
+      workOrders: [
+        { id: 'wo-c1', equipmentId: 'eq-cnt', category: 'alineacion_antena', priority: 'media', status: 'pendiente', detailKind: 'physical' },
+        { id: 'wo-c2', equipmentId: 'eq-cnt', category: 'antena_inalambrica_proposito', priority: 'muy_alta', status: 'pendiente', detailKind: 'physical' },
+        { id: 'wo-c3', equipmentId: 'eq-cnt', category: 'otro', priority: 'alta', status: 'pendiente', detailKind: 'physical' },
+        { id: 'wo-c4', equipmentId: 'eq-cnt', category: 'reubicacion_antena', priority: 'alta', status: 'pendiente', detailKind: 'physical' },
+        { id: 'wo-c5', equipmentId: 'eq-cnt', category: 'resurtir_antena', priority: 'alta', status: 'pendiente', detailKind: 'physical' },
+        { id: 'wo-c6', equipmentId: 'eq-cnt', category: 'solicitud_respaldo', priority: 'alta', status: 'pendiente', detailKind: 'physical' },
+        { id: 'wo-c7', equipmentId: 'eq-cnt', category: 'instalacion', priority: 'alta', status: 'pendiente', detailKind: 'physical' },
+        { id: 'wo-c8', equipmentId: 'eq-cnt', category: 'sin_internet', priority: 'muy_alta', status: 'pendiente', detailKind: 'network' }
+      ]
+    },
+    isOpenOrder: o => Boolean(o && !o.deletedAt && o.status !== 'completada' && o.status !== 'done')
+  };
+  vm.createContext(antCountSandbox);
+  vm.runInContext([
+    extractFn(apiSrc, 'isNonRealDetailCategory'),
+    extractFn(apiSrc, 'getPriorityStatusFromDetails'),
+    extractFn(antenasSrc, 'buildAntennaPriorityIndex')
+  ].join('\n'), antCountSandbox);
+  const antIdx = antCountSandbox.buildAntennaPriorityIndex();
+  assert.strictEqual(antIdx.detailsByEquipment.get('eq-cnt').length, 1, 'Antena Detalles pendientes must subtract non-real and network details automatically');
+  assert.strictEqual(antCountSandbox.isNonRealDetailCategory('Inalámbrica a propósito'), true);
+  assert.strictEqual(antCountSandbox.isNonRealDetailCategory('Solicitud de respaldo'), true);
+
+  // 23b. Planificar & tecnico stop pending counters + daily progress summary exclude non-real details
+  assert.ok(planPlansAll.includes('const countablePendingCount = Number.isFinite(Number(progress?.pending))') && planPlansAll.includes('data-pending-count="${countablePendingCount}"'));
+  assert.ok(planPlansAll.includes('totalDetails += prog.total;') && planPlansAll.includes('completedDetails += prog.done;'));
+  assert.ok(planUiAll.includes('Pendientes (${countablePendingCount})') && planUiAll.includes('Completados (${countableCompletedCount})'));
+  assert.ok(planModalsAll.includes('Array.from(detailsById.values()).filter(item => typeof isNonRealDetailCategory !== \'function\' || !isNonRealDetailCategory(item?.category))'));
+  assert.ok(planModalsAll.includes('Array.from(detailsMap.values()).filter(d => typeof isNonRealDetailCategory !== \'function\' || !isNonRealDetailCategory(d?.category))'));
+
+  // 23c. Dashboard matches legacy uncategorized ('') physical rows while subtracting all excluded categories
+  const dashKindCtx = {
+    dashboardSelectedDetailKind: 'physical',
+    DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES: new Set(['instalacion','nueva_instalacion','instalacion_nueva','antena_inalambrica_proposito','reubicacion_antena','reubicacion','resurtir_antena','surtir_antena','solicitud_respaldo','solicitud_de_respaldo','otro'])
+  };
+  vm.createContext(dashKindCtx);
+  vm.runInContext([
+    extractFn(apiSrc, 'isNonRealDetailCategory'),
+    extractFn(dashSrc, 'dashboardMatchesDetailKind')
+  ].join('\n'), dashKindCtx);
+  assert.strictEqual(dashKindCtx.dashboardMatchesDetailKind({ detailKind: 'physical', category: '' }), true, 'Uncategorized legacy physical detail must count');
+  assert.strictEqual(dashKindCtx.dashboardMatchesDetailKind({ detailKind: 'physical', category: 'otro' }), false);
+  assert.strictEqual(dashKindCtx.dashboardMatchesDetailKind({ detailKind: 'physical', category: 'Inalámbrica a propósito' }), false);
+
+  // 23d. Worker D1 SQL stats subtract registered non-real physical details cleanly (including label variants) and expose excludedPending
+  const baseOpsRes = await callWorker('/api/data?part=operations&detailKind=physical&windowed=1&limit=10&offset=0', {}, adminCookie);
+  const baseOpsStats = (await baseOpsRes.json()).stats;
+  const seedRealRes = await callWorker('/api/record', {
+    method: 'POST',
+    body: JSON.stringify({
+      listKey: 'workOrders',
+      record: { id: 'wo-cnt-real-23', detailKind: 'physical', category: 'alineacion_antena', title: 'Alineación real 23', priority: 'media', status: 'pendiente' }
+    })
+  }, adminCookie);
+  assert.strictEqual(seedRealRes.status, 200);
+  const seedNonRealRes1 = await callWorker('/api/record', {
+    method: 'POST',
+    body: JSON.stringify({
+      listKey: 'workOrders',
+      record: { id: 'wo-cnt-prop-23', detailKind: 'physical', category: 'antena_inalambrica_proposito', title: 'A propósito 23', priority: 'muy_alta', status: 'pendiente' }
+    })
+  }, adminCookie);
+  assert.strictEqual(seedNonRealRes1.status, 200);
+  const seedNonRealRes2 = await callWorker('/api/record', {
+    method: 'POST',
+    body: JSON.stringify({
+      listKey: 'workOrders',
+      record: { id: 'wo-cnt-label-23', detailKind: 'physical', category: 'Solicitud de respaldo', title: 'Respaldo label 23', priority: 'alta', status: 'pendiente' }
+    })
+  }, adminCookie);
+  assert.strictEqual(seedNonRealRes2.status, 200);
+  const afterOpsRes = await callWorker('/api/data?part=operations&detailKind=physical&windowed=1&limit=10&offset=0', {}, adminCookie);
+  const afterOpsStats = (await afterOpsRes.json()).stats;
+  assert.strictEqual(afterOpsStats.pending, baseOpsStats.pending + 1, 'D1 physical stats.pending must increment ONLY for real countable details and subtract non-real details automatically');
+  assert.strictEqual(afterOpsStats.excludedPending, (baseOpsStats.excludedPending || 0) + 2, 'D1 stats.excludedPending must track excluded non-real pending records');
+
+  // 24. Fix D1 100-variable overflow on Detalles físicos + offline-only notice + remove Pruebas locales UI badge
+  const relStoreSrc = fs.readFileSync(path.join(root, 'relational-store.js'), 'utf8');
+  assert.ok(!relStoreSrc.includes('[...excludedStatsCategories, ...excludedStatsCategories'), 'Physical stats SQL must NOT bind >100 variables for Cloudflare D1');
+  assert.ok(relStoreSrc.includes('WITH phys AS') && relStoreSrc.includes('`, excludedStatsCategories))'), 'Physical stats SQL must bind excludedStatsCategories only once in WITH phys CTE (23 <= 90 D1 variables)');
+  // Test query in D1-like sqlite wrapper enforcing Cloudflare D1 <= 90 bound parameter cap
+  const relStore = await import(pathToFileURL(path.join(root, 'relational-store.js')).href);
+  const cappedDb = new DatabaseSync(':memory:');
+  cappedDb.exec(fs.readFileSync(path.join(root, 'schema-relational-v3.sql'), 'utf8'));
+  const cappedStmt = (sql, params = []) => {
+    assert.ok(params.length <= 90, `D1 query parameter cap exceeded (${params.length} > 90): ${sql.slice(0, 120)}`);
+    return {
+      bind: (...values) => cappedStmt(sql, values),
+      all: async () => ({ results: cappedDb.prepare(sql).all(...params) }),
+      first: async () => cappedDb.prepare(sql).get(...params) || null,
+      run: async () => ({ success: true, meta: cappedDb.prepare(sql).run(...params) })
+    };
+  };
+  const cappedEnv = { DB: { prepare: sql => cappedStmt(sql), batch: stmts => Promise.all(stmts.map(s => s.run())) } };
+  await relStore.ensureRelationalSchema(cappedEnv);
+  await relStore.upsertRecord(cappedEnv, 'workOrders', { id: 'wo-d1-cap-1', detailKind: 'physical', category: 'alineacion_antena', priority: 'alta', status: 'pendiente', title: 'Test cap' });
+  const cappedRes = await relStore.loadStatePart(cappedEnv, 'operations', { detailKind: 'physical', windowed: '1', limit: '15', offset: '0' });
+  assert.strictEqual(cappedRes.stats.pending, 1);
+
+  const offlineSandbox = { navigator: { onLine: true } };
+  vm.createContext(offlineSandbox);
+  vm.runInContext(extractFn(apiSrc, 'isOfflineOrNetworkFailure'), offlineSandbox);
+  const server500Err = Object.assign(new Error('HTTP 500'), { httpStatus: 500, syncType: 'SERVIDOR' });
+  assert.strictEqual(offlineSandbox.isOfflineOrNetworkFailure(server500Err), false, 'HTTP 500 must NOT be misclassified as offline');
+  assert.strictEqual(offlineSandbox.isOfflineOrNetworkFailure(new TypeError("Cannot read properties of undefined (reading 'id')")), false, 'Generic JS TypeError must NOT be misclassified as offline');
+  assert.strictEqual(offlineSandbox.isOfflineOrNetworkFailure(new TypeError('Failed to fetch')), true, 'Fetch TypeError must be recognized as offline/network error');
+  assert.strictEqual(offlineSandbox.isOfflineOrNetworkFailure(Object.assign(new Error('Aborted'), { name: 'AbortError' })), true, 'AbortError must be recognized as offline/timeout');
+
+  assert.ok(ordenesSrc.includes('if (isOfflineError && restoredFromCache)'), 'ordenes.js must only show offline notice when error is actually an offline/network failure');
+  assert.ok(dashSrc.includes('isOfflineErr && restored'), 'dashboard.js must only show offline notice when error is actually an offline/network failure');
+  assert.ok(!residencialesSrc.includes('Pruebas locales') && !residencialesSrc.includes('residential-test-badge'), 'residenciales.js must not show Pruebas locales badge');
+  assert.ok(!resCss.includes('residential-test-badge'), 'residenciales.css must not keep residential-test-badge styles');
+
+  // 25. WhatsApp image detail card (replacing Imprimir ficha) & Red pendientes counter without /total
+  assert.ok(!ordenesModalsSrc.includes('Imprimir ficha') && !ordenesModalsSrc.includes('printOrderDetailSheet'), 'ordenes-modals.js must replace Imprimir ficha with Enviar por WhatsApp image share');
+  assert.ok(ordenesModalsSrc.includes('Enviar por WhatsApp') && ordenesModalsSrc.includes('createOrderDetailSheetImage'), 'ordenes-modals.js must render Enviar por WhatsApp button with sheet image generator');
+  assert.ok(ordenesHtml.includes('<div class="label">Red pendientes</div><strong id="wo-network-ref">0</strong>'), 'ordenes.html must explicitly label Red pendientes');
+  assert.ok(ordenesSrc.includes('networkRefEl.textContent = String(netPending);') && !ordenesSrc.includes('/${netTotal}'), 'ordenes.js must display only pending network count without /total');
+
+  const sheetSandbox = {
+    getOrderFolio: () => 'DET-000123',
+    getOrderStatusMeta: () => ({ label: 'Pendiente' }),
+    getZoneLabel: () => 'IGUALA',
+    getOrderPlace: () => 'Iguala Centro',
+    getOrderCategory: o => o?.category || 'alineacion_antena',
+    orderCategoryLabel: () => 'Alineación de antena',
+    getWorkOrderRequestedText: () => 'Revisar señal',
+    pl: () => 'Alta',
+    formatOrderDate: () => '30 ago 2026',
+    formatOrderTime: () => '10:30 a. m.',
+    getOrderReportPhotos: () => ['https://example.com/p1.jpg'],
+    isConfirmedUnresolvableOrder: () => false
+  };
+  vm.createContext(sheetSandbox);
+  vm.runInContext(extractFn(ordenesModalsSrc, 'buildOrderDetailSheetData'), sheetSandbox);
+  const sheetData = sheetSandbox.buildOrderDetailSheetData({
+    id: 'wo-sheet-1',
+    detailKind: 'physical',
+    equipmentName: 'R10 · IGUALA',
+    clientName: 'Juan Pérez',
+    clientPhone: '7331234567',
+    assignedUserName: 'Técnico Uno',
+    createdByName: 'Admin',
+    createdAt: '2026-08-30T16:30:00.000Z',
+    completedAt: '2026-08-31T16:30:00.000Z',
+    priority: 'alta',
+    status: 'pendiente',
+    technicianReport: { comment: 'Antena desalineada', materialItems: [{ name: 'Cable UTP', quantity: 10, unit: 'm' }] },
+    followUps: [{ byName: 'Soporte', at: '2026-12-30T10:00:00.000Z', note: 'Revisando' }]
+  });
+  assert.strictEqual(sheetData.folio, 'DET-000123');
+  assert.ok(sheetData.rows.some(([k, v]) => k === 'Zona' && v === 'IGUALA') && sheetData.rows.some(([k, v]) => k === 'Diagnóstico / Comentario técnico' && v === 'Antena desalineada'));
+  assert.ok(sheetData.rows.some(([k, v]) => k === 'Fecha de registro' && v === '30 ago 2026 · 10:30 a. m.'), 'Fecha de registro must include time');
+  assert.ok(sheetData.rows.some(([k, v]) => k === 'Fecha de conclusión' && v === '30 ago 2026 · 10:30 a. m.'), 'Fecha de conclusión must include time');
+  assert.deepStrictEqual(sheetData.materials, ['Cable UTP — 10 m']);
+  assert.strictEqual(sheetData.followUps.length, 1);
+
+  // Also verify createOrderDetailSheetImage runs cleanly with a mock 2D canvas context
+  const canvasCalls = [];
+  const makeMockCtx = () => ({
+    font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, textBaseline: '', textAlign: 'left',
+    measureText: s => ({ width: String(s || '').length * 9 }),
+    fillRect: (...a) => canvasCalls.push(['fillRect', ...a]),
+    strokeRect: (...a) => canvasCalls.push(['strokeRect', ...a]),
+    fillText: (t, ...a) => canvasCalls.push(['fillText', t, ...a]),
+    drawImage: () => {},
+    beginPath: () => {},
+    rect: () => {},
+    fill: () => {}
+  });
+  Object.assign(sheetSandbox, {
+    document: { createElement: () => ({ width: 0, height: 0, getContext: () => makeMockCtx() }) },
+    getOrderReportPhotos: () => []
+  });
+  vm.runInContext([
+    extractFn(ordenesModalsSrc, 'wrapOrderSheetCanvasLines'),
+    'async ' + extractFn(ordenesModalsSrc, 'loadOrderSheetImage'),
+    'async ' + extractFn(ordenesModalsSrc, 'createOrderDetailSheetImage')
+  ].join('\n'), sheetSandbox);
+  const renderedSheet = await sheetSandbox.createOrderDetailSheetImage({
+    id: 'wo-sheet-1',
+    detailKind: 'physical',
+    equipmentName: 'R10 · IGUALA',
+    clientName: 'Juan Pérez',
+    priority: 'alta',
+    status: 'pendiente'
+  });
+  assert.strictEqual(renderedSheet.folio, 'DET-000123');
+  assert.ok(canvasCalls.some(c => c[0] === 'fillText' && String(c[1]).includes('WiFi-MEX · Ficha de Servicio')));
 
   console.log('ALL V2026.12.28 AUDIT & USER FIX VERIFICATIONS (STATIC + VM + SQLITE WORKER E2E) PASSED!');
 })().catch(err => {

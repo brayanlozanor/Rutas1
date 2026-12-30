@@ -153,14 +153,17 @@ function updateResidentialWorkspace() {
     workspace.className = 'content-card residential-workspace';
     workspace.innerHTML = `<div class="residential-workspace-tabs-row"><div class="residential-tabs" role="tablist" aria-label="Servicios residenciales">
       ${[['new', 'Nuevas instalaciones'], ['details', 'Detalles'], ['installed', 'Instalados']].map(([key, label]) => `<button type="button" role="tab" class="btn bgh" data-residential-view="${key}" onclick="selectResidentialView('${key}')">${label}</button>`).join('')}</div>
-      <div class="residential-workspace-actions"><span id="residential-test-badge" class="residential-test-badge">Pruebas locales</span><a id="residential-tech-back" class="btn bgh" href="planificar.html">Volver a mi ruta</a></div></div>
+      <div class="residential-workspace-actions"><a id="residential-tech-back" class="btn bgh" href="planificar.html">Volver a mi ruta</a></div></div>
       <p id="residential-section-description" hidden></p>`;
     document.querySelector('.orders-hero')?.insertAdjacentElement('afterend', workspace);
   }
   const active = activeOrderDetailKind === 'residential';
-  document.getElementById('residential-tech-back').hidden = !userHasRole('tecnico');
+  const techBackBtn = document.getElementById('residential-tech-back');
+  const isTechUser = typeof userHasRole === 'function' && userHasRole('tecnico');
+  if (techBackBtn) techBackBtn.hidden = !isTechUser;
+  const actionsWrap = workspace.querySelector('.residential-workspace-actions');
+  if (actionsWrap) actionsWrap.hidden = !isTechUser;
   workspace.hidden = !active;
-  document.getElementById('residential-test-badge').hidden = !['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
   workspace.querySelectorAll('[data-residential-view]').forEach(button => {
     const selected = button.dataset.residentialView === residentialView;
     button.classList.toggle('is-active', selected);

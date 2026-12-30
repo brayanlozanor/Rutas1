@@ -1,4 +1,4 @@
-.residential-workspace[hidden], .residential-test-badge[hidden] { display: none; }
+.residential-workspace[hidden], .residential-workspace-actions[hidden] { display: none; }
 #residential-tech-back[hidden], body.orders-page[data-detail-kind="residential"] .order-detail-tabs { display: none !important; }
 body:not([data-detail-kind="residential"]) #order-tab-residential { display: none !important; }
 body.orders-page:not([data-detail-kind="physical"]) #wo-stat-network-ref-card { display: none !important; }
@@ -13,7 +13,6 @@ html[data-role="tecnico"] body[data-detail-kind="residential"] .page-shell { mar
 .residential-workspace { margin: 6px 0 8px; padding: 6px 10px; border-radius: 12px; }
 .residential-workspace-tabs-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .residential-workspace-actions { display: flex; align-items: center; gap: 8px; }
-.residential-test-badge { color: #92400e; background: #fef3c7; border: 1px solid #fde68a; padding: 3px 9px; border-radius: 20px; font-size: 11px; font-weight: 700; }
 .residential-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .residential-tabs .btn { padding: 5px 12px; min-height: 30px; font-size: 12px; line-height: 1.2; border-radius: 8px; }
 .residential-tabs .is-active { background: #0869d8 !important; color: white !important; border-color: #0869d8 !important; }

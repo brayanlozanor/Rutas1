@@ -15,13 +15,25 @@ const INSTALLATION_CATEGORIES = Object.freeze([
 ]);
 const PHYSICAL_STATS_EXCLUDED_CATEGORIES = Object.freeze([
   ...INSTALLATION_CATEGORIES,
+  'nueva instalacion',
+  'nueva instalación',
+  'instalacion nueva',
+  'instalación nueva',
   'antena_inalambrica_proposito',
+  'inalambrica a proposito',
+  'inalámbrica a propósito',
+  'antena inalambrica a proposito',
+  'antena inalámbrica a propósito',
   'reubicacion_antena',
   'reubicacion',
+  'reubicacion de antena',
+  'reubicación de antena',
   'resurtir_antena',
   'surtir_antena',
+  'resurtir antena',
   'solicitud_respaldo',
   'solicitud_de_respaldo',
+  'solicitud de respaldo',
   'otro'
 ]);
 const NON_COUNTABLE_PHYSICAL_SQL = PHYSICAL_STATS_EXCLUDED_CATEGORIES.map(c => `'${c}'`).join(',');
@@ -857,7 +869,7 @@ async function loadEquipment(env, ctx, page = null) {
   const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
   const pagination = !requestedId && limit ? ' LIMIT ? OFFSET ?' : '';
   if (pagination) binds.push(limit,offset);
-  const priorityJoin=` LEFT JOIN (SELECT equipment_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND node_id IS NULL AND COALESCE(detail_kind,'physical') <> 'network' AND lower(COALESCE(category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY equipment_id) p ON p.equipment_id=e.id`;
+  const priorityJoin=` LEFT JOIN (SELECT equipment_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done','no_realizado','concluido','cancelada','eliminada') AND node_id IS NULL AND COALESCE(NULLIF(trim(detail_kind),''),'physical') = 'physical' AND lower(trim(COALESCE(category,''))) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY equipment_id) p ON p.equipment_id=e.id`;
   const rows = await all(env, `SELECT e.*, z.code AS zone_code FROM equipment e LEFT JOIN zones z ON z.id=e.zone_id${priorityJoin}${where} ORDER BY e.rowid${pagination}`, binds);
   if (!rows.length) return [];
   if (!ctx.audit) ctx.audit = await getLatestAuditMap(env, rows.map(row => row.id));
@@ -952,7 +964,7 @@ async function loadNodes(env, ctx, page = null) {
   const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
   const pagination = !requestedId && limit ? ' LIMIT ? OFFSET ?' : '';
   if (pagination) binds.push(limit,offset);
-  const priorityJoin=` LEFT JOIN (SELECT node_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND node_id IS NOT NULL AND COALESCE(detail_kind,'physical') <> 'network' AND lower(COALESCE(category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY node_id) p ON p.node_id=n.id`;
+  const priorityJoin=` LEFT JOIN (SELECT node_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done','no_realizado','concluido','cancelada','eliminada') AND node_id IS NOT NULL AND COALESCE(NULLIF(trim(detail_kind),''),'physical') = 'physical' AND lower(trim(COALESCE(category,''))) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY node_id) p ON p.node_id=n.id`;
   const rows = await all(env, `SELECT n.*, z.code AS zone_code FROM nodes n LEFT JOIN zones z ON z.id=n.zone_id${priorityJoin}${where} ORDER BY n.rowid${pagination}`, binds);
   if (!ctx.audit) ctx.audit = await getLatestAuditMap(env, rows.map(row => row.id));
   return rows.map(row => {
@@ -989,7 +1001,7 @@ async function loadPlanningMapCatalog(env) {
           COUNT(*) AS detail_total,
           SUM(CASE WHEN COALESCE(w.status,'pendiente') IN ('completada','no_realizado','done') THEN 1 ELSE 0 END) AS detail_resolved
         FROM work_orders w LEFT JOIN (SELECT DISTINCT work_order_id FROM plan_stop_orders) planned ON planned.work_order_id=w.id
-        WHERE w.deleted_at IS NULL AND w.node_id IS NULL AND COALESCE(w.detail_kind,'physical') <> 'network' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' AND lower(COALESCE(w.category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY w.equipment_id
+        WHERE w.deleted_at IS NULL AND w.node_id IS NULL AND COALESCE(NULLIF(trim(w.detail_kind),''),'physical') = 'physical' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' AND lower(trim(COALESCE(w.category,''))) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY w.equipment_id
       ) p ON p.entity_id=e.id
       WHERE e.deleted_at IS NULL AND e.lat IS NOT NULL AND e.lng IS NOT NULL ORDER BY e.rowid`),
     all(env,`SELECT n.id,n.node_code,n.town,n.lat,n.lng,n.status,n.notes,z.code AS zone,
@@ -1014,7 +1026,7 @@ async function loadPlanningMapCatalog(env) {
           MAX(CASE WHEN COALESCE(w.status,'pendiente') IN ('completada','no_realizado','done') THEN COALESCE(w.updated_at, w.created_at) ELSE NULL END) AS latest_resolved_at,
           SUM(CASE WHEN COALESCE(w.status,'pendiente') NOT IN ('completada','no_realizado','done') THEN 1 ELSE 0 END) AS unattended_count
         FROM work_orders w LEFT JOIN (SELECT DISTINCT work_order_id FROM plan_stop_orders) planned ON planned.work_order_id=w.id
-        WHERE w.deleted_at IS NULL AND w.node_id IS NOT NULL AND COALESCE(w.detail_kind,'physical') <> 'network' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' AND lower(COALESCE(w.category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY w.node_id
+        WHERE w.deleted_at IS NULL AND w.node_id IS NOT NULL AND COALESCE(NULLIF(trim(w.detail_kind),''),'physical') = 'physical' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' AND lower(trim(COALESCE(w.category,''))) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY w.node_id
       ) p ON p.entity_id=n.id
       WHERE n.deleted_at IS NULL AND n.lat IS NOT NULL AND n.lng IS NOT NULL ORDER BY n.rowid`),
     all(env,`SELECT en.equipment_id,en.node_id FROM equipment_nodes en JOIN equipment e ON e.id=en.equipment_id JOIN nodes n ON n.id=en.node_id WHERE e.deleted_at IS NULL AND n.deleted_at IS NULL ORDER BY en.equipment_id,en.position,en.node_id`)
@@ -1113,7 +1125,7 @@ function entitySummaryQuery(part,page={}) {
   if (priority === 'fuera_region') {
     clauses.push(`(${alias}.lat IS NULL OR ${alias}.lng IS NULL OR ${alias}.lat < 14 OR ${alias}.lat > 33 OR ${alias}.lng < -118 OR ${alias}.lng > -86)`);
   } else if(priority&&priority!=='all'){clauses.push(`${priorityCase}=?`);binds.push(priority);}
-  const join=` LEFT JOIN zones z ON z.id=${alias}.zone_id LEFT JOIN (SELECT ${idColumn} entity_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND COALESCE(detail_kind,'physical') <> 'network' AND lower(COALESCE(category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL})${ownOrders} GROUP BY ${idColumn}) p ON p.entity_id=${alias}.id`;
+  const join=` LEFT JOIN zones z ON z.id=${alias}.zone_id LEFT JOIN (SELECT ${idColumn} entity_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done','no_realizado','concluido','cancelada','eliminada') AND COALESCE(NULLIF(trim(detail_kind),''),'physical') = 'physical' AND lower(trim(COALESCE(category,''))) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL})${ownOrders} GROUP BY ${idColumn}) p ON p.entity_id=${alias}.id`;
   return {sql:`SELECT ${priorityCase} priority_key, CASE WHEN ${alias}.lat IS NULL OR ${alias}.lng IS NULL OR ${alias}.lat < 14 OR ${alias}.lat > 33 OR ${alias}.lng < -118 OR ${alias}.lng > -86 THEN 1 ELSE 0 END AS is_out_of_region FROM ${table}${join} WHERE ${clauses.join(' AND ')}`,binds};
 }
 
@@ -2134,7 +2146,6 @@ export async function loadStatePart(env, part, page = {}) {
     const totalJoin = needsZoneJoin ? ' LEFT JOIN zones z ON z.id=w.zone_id' : '';
     const statsDetailKind = ['network','physical','residential'].includes(page?.detailKind) ? page.detailKind : 'physical';
     const excludedStatsCategories = statsDetailKind === 'physical' ? PHYSICAL_STATS_EXCLUDED_CATEGORIES : [];
-    const statsCategoryClause = excludedStatsCategories.length ? ` AND lower(COALESCE(category,'')) NOT IN (${excludedStatsCategories.map(() => '?').join(',')})` : '';
     const creatorKindClause = statsDetailKind === 'network' ? " AND w.detail_kind = 'network'" : (statsDetailKind === 'residential' ? " AND (w.detail_kind = 'residential' OR (w.detail_kind = 'network' AND lower(COALESCE(w.category,'')) = 'detalle_modem_red'))" : " AND (w.detail_kind = 'physical' OR w.detail_kind IS NULL)");
 
     const usersMap = await getUserMap(env);
@@ -2194,7 +2205,20 @@ export async function loadStatePart(env, part, page = {}) {
                 SUM(CASE WHEN (detail_kind='residential' AND COALESCE(category,'') <> 'instalacion_residencial') OR (detail_kind='network' AND lower(COALESCE(category,''))='detalle_modem_red') THEN 1 ELSE 0 END) AS details_total,
                 SUM(CASE WHEN ((detail_kind='residential' AND COALESCE(category,'') <> 'instalacion_residencial') OR (detail_kind='network' AND lower(COALESCE(category,''))='detalle_modem_red')) AND COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') THEN 1 ELSE 0 END) AS details_pending
               FROM work_orders WHERE deleted_at IS NULL AND (detail_kind = 'residential' OR (detail_kind = 'network' AND lower(COALESCE(category,'')) = 'detalle_modem_red'))`)
-            : first(env, `SELECT COUNT(*) AS total, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND priority IN ('muy_alta','alta') THEN 1 ELSE 0 END) AS critical, SUM(CASE WHEN status='completada' THEN 1 ELSE 0 END) AS done FROM work_orders WHERE deleted_at IS NULL AND (detail_kind = 'physical' OR detail_kind IS NULL)${statsCategoryClause}`, excludedStatsCategories)),
+            : first(env, `WITH phys AS (
+                SELECT COALESCE(status,'pendiente') AS st, priority,
+                       CASE WHEN lower(trim(COALESCE(category,''))) IN (${excludedStatsCategories.map(() => '?').join(',')}) THEN 1 ELSE 0 END AS is_excluded
+                FROM work_orders
+                WHERE deleted_at IS NULL AND COALESCE(NULLIF(trim(detail_kind),''),'physical') = 'physical'
+              )
+              SELECT
+                SUM(CASE WHEN is_excluded = 0 THEN 1 ELSE 0 END) AS total,
+                SUM(CASE WHEN is_excluded = 0 AND st NOT IN ('completada','no_realizado','done','concluido','cancelada','eliminada') THEN 1 ELSE 0 END) AS pending,
+                SUM(CASE WHEN is_excluded = 0 AND st NOT IN ('completada','no_realizado','done','concluido','cancelada','eliminada') AND priority IN ('muy_alta','alta') THEN 1 ELSE 0 END) AS critical,
+                SUM(CASE WHEN is_excluded = 0 AND st IN ('completada','concluido','done') THEN 1 ELSE 0 END) AS done,
+                SUM(CASE WHEN is_excluded = 1 THEN 1 ELSE 0 END) AS excluded_total,
+                SUM(CASE WHEN is_excluded = 1 AND st NOT IN ('completada','no_realizado','done','concluido','cancelada','eliminada') THEN 1 ELSE 0 END) AS excluded_pending
+              FROM phys`, excludedStatsCategories)),
       isBgPoll || !isWindowed || statsDetailKind !== 'physical'
         ? Promise.resolve(null)
         : first(env, `SELECT COUNT(*) AS total, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND NOT (status='resuelto_soporte') THEN 1 ELSE 0 END) AS pending FROM work_orders WHERE deleted_at IS NULL AND detail_kind = 'network'`)
@@ -2240,6 +2264,10 @@ export async function loadStatePart(env, part, page = {}) {
         pending: Number(statsRow?.pending) || 0,
         critical: Number(statsRow?.critical) || 0,
         done: Number(statsRow?.done) || 0,
+        ...(statsDetailKind === 'physical' ? {
+          excludedTotal: Number(statsRow?.excluded_total) || 0,
+          excludedPending: Number(statsRow?.excluded_pending) || 0
+        } : {}),
         ...(statsDetailKind === 'residential' ? {
           pendingInstallations: Number(statsRow?.pending_installations) || 0,
           installedTotal: Number(statsRow?.installed_total) || 0,
