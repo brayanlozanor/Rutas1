@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const planificarJs = fs.readFileSync(path.join(root, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(root, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const techCss = fs.readFileSync(path.join(root, 'public/assets/css/technician-dashboard.css'), 'utf8');
 
 console.log('=== TEST: Plan Opening on Desktop & Mobile Technician Route Visibility ===\n');

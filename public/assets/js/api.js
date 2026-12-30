@@ -38,12 +38,14 @@ let lastCloudFingerprint = '';
 let lastSyncToken = '';
 let syncListenersBound = false;
 let lastVersionCheckAt = 0;
-const APP_VERSION = '20260708-relational-savefix1';
+const APP_VERSION = 'v2026.12.29-v69';
 let syncFailCount = 0;
 let lastLocalSaveAt = 0;
 const BACKUP_KEY = 'netops_backup';
 const LAST_GOOD_STATE_KEY = 'netops_last_good_state_v1';
 const PENDING_CHANGES_KEY = 'netops_pending_changes_v1';
+const OFFLINE_OUTBOX_IDB_KEY = '__netops_outbox_v1';
+const OFFLINE_OUTBOX_COUNT_KEY = 'netops_outbox_count_v1';
 const LIST_DATA_KEYS = ['equipment', 'nodes', 'workOrders', 'technicians', 'users', 'techAccessLog', 'deletionRequests', 'auditLog', 'materials', 'materialMovements', 'routes'];
 const OBJECT_DATA_KEYS = ['weekPlan', 'prepChecked'];
 const DATA_PARTS_BY_PAGE = {
@@ -187,6 +189,37 @@ function hasRemoteContent(data) {
     return keys.some(key => Array.isArray(data[key]) && data[key].length > 0);
 }
 
+function isNonRealDetailCategory(category) {
+    const normalized = String(category || '').trim().toLowerCase();
+    return (
+        normalized === 'instalacion' ||
+        normalized === 'nueva_instalacion' ||
+        normalized === 'instalacion_nueva' ||
+        normalized === 'antena_inalambrica_proposito' ||
+        normalized === 'reubicacion_antena' ||
+        normalized === 'reubicacion' ||
+        normalized === 'resurtir_antena' ||
+        normalized === 'surtir_antena' ||
+        normalized === 'solicitud_respaldo' ||
+        normalized === 'solicitud_de_respaldo' ||
+        normalized === 'otro'
+    );
+}
+
+function isInformationalNonDetailCategory(category) {
+    const normalized = String(category || '').trim().toLowerCase();
+    return (
+        normalized === 'antena_inalambrica_proposito' ||
+        normalized === 'reubicacion_antena' ||
+        normalized === 'reubicacion' ||
+        normalized === 'resurtir_antena' ||
+        normalized === 'surtir_antena' ||
+        normalized === 'solicitud_respaldo' ||
+        normalized === 'solicitud_de_respaldo' ||
+        normalized === 'otro'
+    );
+}
+
 function getMapEntityDetailStats(type, id) {
     const field = type === 'node' ? 'nodeId' : 'equipmentId';
     const collection = type === 'node' ? state.nodes : state.equipment;
@@ -196,7 +229,7 @@ function getMapEntityDetailStats(type, id) {
         const resolved = Number(entity.mapDetailResolved) || 0;
         return { total, resolved, pending:Math.max(0, total - resolved) };
     }
-    const details = (state.workOrders || []).filter(detail => detail && !detail.deletedAt && detail[field] === id);
+    const details = (state.workOrders || []).filter(detail => detail && !detail.deletedAt && detail[field] === id && !isNonRealDetailCategory(detail.category));
     const resolved = details.filter(detail => detail.status === 'completada' || detail.status === 'no_realizado').length;
     return { total:details.length, resolved, pending:Math.max(0, details.length - resolved) };
 }
@@ -208,7 +241,7 @@ function renderMapEntityDetailStats(type, id) {
 
 function getMapStopDetailStats(stop) {
     const ids = new Set(Array.isArray(stop?.detailIds) ? stop.detailIds : []);
-    const details = (state.workOrders || []).filter(detail => detail && !detail.deletedAt && ids.has(detail.id));
+    const details = (state.workOrders || []).filter(detail => detail && !detail.deletedAt && ids.has(detail.id) && !isNonRealDetailCategory(detail.category));
     const resolved = details.filter(detail => detail.status === 'completada' || detail.status === 'no_realizado').length;
     return { total:details.length, resolved, pending:Math.max(0, details.length - resolved) };
 }
@@ -231,7 +264,8 @@ function isLocalDirty() {
 }
 
 function hasPendingLocalChanges() {
-    return isLocalDirty() || getPendingChanges().length > 0;
+    const outboxCount = Number(localStorage.getItem(OFFLINE_OUTBOX_COUNT_KEY) || 0) || 0;
+    return isLocalDirty() || getPendingChanges().length > 0 || outboxCount > 0;
 }
 
 function createApiError(response, data = {}, context = 'operacion') {
@@ -244,10 +278,13 @@ function createApiError(response, data = {}, context = 'operacion') {
         }
     }
     const error = new Error(data.error || data.message || `El servidor rechazo ${context} (HTTP ${response.status})`);
-    error.syncType = data.errorType || (response.status >= 500 ? 'SERVIDOR' : 'DATOS_INVALIDOS');
+    error.syncType = data.errorType || (response.status === 409 ? 'CONFLICTO' : (response.status >= 500 ? 'SERVIDOR' : 'DATOS_INVALIDOS'));
     error.syncCode = data.errorCode || `HTTP_${response.status}`;
     error.requestId = data.requestId || response.headers?.get?.('cf-ray') || '';
     error.httpStatus = response.status;
+    if (data.latestRecord && typeof data.latestRecord === 'object') {
+        error.latestRecord = data.latestRecord;
+    }
     return error;
 }
 
@@ -261,6 +298,7 @@ function describeSyncError(error) {
     const labels = {
         CONEXION: 'Error de conexion',
         TIEMPO_DE_ESPERA: 'Tiempo de espera agotado',
+        CONFLICTO: 'Conflicto de edición concurrente',
         SERVIDOR: 'Error del servidor',
         BASE_DE_DATOS: 'Error de base de datos D1',
         DATOS_INVALIDOS: 'Datos invalidos'
@@ -269,10 +307,37 @@ function describeSyncError(error) {
     return `${labels[type] || 'Error de sincronizacion'}: ${detail}.${reference}`.replace('..', '.');
 }
 
+function attachOptimisticBaseTimestamp(listKey, record) {
+    if (!record || typeof record !== 'object' || listKey !== 'workOrders') return record;
+    if (record._forceOverwrite === true || Object.prototype.hasOwnProperty.call(record, '_baseUpdatedAt')) return record;
+    const prevList = _previousStateSaved && Array.isArray(_previousStateSaved[listKey]) ? _previousStateSaved[listKey] : null;
+    const prev = prevList ? prevList.find(item => item && item.id === record.id) : null;
+    if (!prev?.updatedAt) return record;
+    return { ...record, _baseUpdatedAt: prev.updatedAt };
+}
+
+function applyConflictLatestRecord(listKey, latestRecord) {
+    if (!listKey || !latestRecord?.id) return;
+    if (!Array.isArray(state[listKey])) state[listKey] = [];
+    const idx = state[listKey].findIndex(item => item?.id === latestRecord.id);
+    if (idx >= 0) state[listKey][idx] = cloneData(latestRecord);
+    else state[listKey].unshift(cloneData(latestRecord));
+    if (_previousStateSaved && Array.isArray(_previousStateSaved[listKey])) {
+        const pIdx = _previousStateSaved[listKey].findIndex(item => item?.id === latestRecord.id);
+        if (pIdx >= 0) _previousStateSaved[listKey][pIdx] = cloneData(latestRecord);
+        else _previousStateSaved[listKey].push(cloneData(latestRecord));
+    }
+    if (typeof renderAfterSync === 'function') renderAfterSync();
+}
+
 function restoreLastConfirmedState() {
     if (!_previousStateSaved || typeof _previousStateSaved !== 'object') return false;
     applyStateData(cloneData(_previousStateSaved));
     localStorage.removeItem(PENDING_CHANGES_KEY);
+    localStorage.removeItem(OFFLINE_OUTBOX_COUNT_KEY);
+    if (typeof idbSetOfflineCache === 'function') {
+        void idbSetOfflineCache(OFFLINE_OUTBOX_IDB_KEY, { savedAt: new Date().toISOString(), changes: [] });
+    }
     clearLocalDirty();
     if (typeof renderAfterSync === 'function') renderAfterSync();
     return true;
@@ -297,10 +362,28 @@ function rejectBlockedMutation() {
     return true;
 }
 
+function isTechnicianOfflineUnlimitedMode() {
+    try {
+        if (typeof isTechnicianPlanView === 'function' && isTechnicianPlanView()) return true;
+        const user = typeof getCurrentUser === 'function' ? getCurrentUser() : {};
+        if (typeof normalizeRole === 'function' && normalizeRole(user?.role) === 'tecnico') return true;
+        if (typeof document !== 'undefined') {
+            if (document.body?.classList?.contains('plan-technician-view')) return true;
+            if (document.documentElement?.classList?.contains('is-technician-env')) return true;
+        }
+        const route = (typeof location !== 'undefined' && location.pathname) ? location.pathname.toLowerCase() : '';
+        if (route.includes('planificar') && typeof window !== 'undefined' && ((window.innerWidth > 0 && window.innerWidth <= 768) || (window.matchMedia && window.matchMedia('(max-width: 768px)').matches))) {
+            return true;
+        }
+    } catch (_) {}
+    return false;
+}
+
 async function postStateToCloud() {
-    // Timeout de 30s para conexiones lentas
+    // En vista técnico móvil no imponer límite de tiempo para evitar abortos en red lenta
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 30000);
+    const noTimeout = isTechnicianOfflineUnlimitedMode();
+    const tid = noTimeout ? 0 : setTimeout(() => ctrl.abort(), 30000);
     try {
         const res = await fetch(`${API}/api/data`, {
             method: 'POST',
@@ -315,19 +398,26 @@ async function postStateToCloud() {
         lastSyncToken = data.time || getSyncTokenFromState(state) || lastSyncToken;
         return data;
     } finally {
-        clearTimeout(tid);
+        if (tid) clearTimeout(tid);
     }
 }
 
 async function postChangesToCloud(changes) {
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 30000);
+    const noTimeout = isTechnicianOfflineUnlimitedMode();
+    const tid = noTimeout ? 0 : setTimeout(() => ctrl.abort(), 30000);
     try {
+        const preparedChanges = (Array.isArray(changes) ? changes : []).map(ch => {
+            if (ch?.key === 'workOrders' && Array.isArray(ch.records)) {
+                return { ...ch, records: ch.records.map(r => attachOptimisticBaseTimestamp('workOrders', r)) };
+            }
+            return ch;
+        });
         const res = await fetch(`${API}/api/changes`, {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ changes: Array.isArray(changes) ? changes : [] }),
+            body: JSON.stringify({ changes: preparedChanges }),
             signal: ctrl.signal
         });
         const data = await res.json().catch(() => ({}));
@@ -336,7 +426,7 @@ async function postChangesToCloud(changes) {
         lastSyncToken = data.time || getSyncTokenFromState(state) || lastSyncToken;
         return data;
     } finally {
-        clearTimeout(tid);
+        if (tid) clearTimeout(tid);
     }
 }
 
@@ -350,7 +440,8 @@ async function deletePlansFromCloud(ids) {
     if (!planIds.length) throw new Error('No se recibieron planes para eliminar');
 
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 30000);
+    const noTimeout = isTechnicianOfflineUnlimitedMode();
+    const tid = noTimeout ? 0 : setTimeout(() => ctrl.abort(), 30000);
     try {
         const res = await fetch(`${API}/api/plans/delete`, {
             method: 'POST',
@@ -368,51 +459,61 @@ async function deletePlansFromCloud(ids) {
         lastSyncToken = data.time || lastSyncToken;
         return data;
     } finally {
-        clearTimeout(tid);
+        if (tid) clearTimeout(tid);
     }
 }
 
 async function postRecordToCloud(listKey, record) {
     if (!listKey || !record?.id) throw new Error('listKey o record.id faltante');
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 30000);
+    const noTimeout = isTechnicianOfflineUnlimitedMode();
+    const tid = noTimeout ? 0 : setTimeout(() => ctrl.abort(), 30000);
     try {
+        const payloadRecord = attachOptimisticBaseTimestamp(listKey, record);
         const res = await fetch(`${API}/api/record`, {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ listKey, record }),
+            body: JSON.stringify({ listKey, record: payloadRecord }),
             signal: ctrl.signal
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.ok !== true) throw createApiError(res, data, 'el registro');
+        if (listKey === 'workOrders' && data.record?.folio) {
+            record.folio = data.record.folio;
+            if (record.technicianReport?.residentialInstallation) record.technicianReport.residentialInstallation.number = data.record.folio;
+        }
+        if (data.record?.updatedAt) record.updatedAt = data.record.updatedAt;
         lastCloudFingerprint = getDataFingerprint(state);
         lastSyncToken = data.time || lastSyncToken;
         return data;
     } finally {
-        clearTimeout(tid);
+        if (tid) clearTimeout(tid);
     }
 }
 
 async function postWorkOrderReportToCloud(workOrder) {
     if (!workOrder?.id) throw new Error('Reporte sin id de detalle');
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 30000);
+    const noTimeout = isTechnicianOfflineUnlimitedMode();
+    const tid = noTimeout ? 0 : setTimeout(() => ctrl.abort(), 30000);
     try {
+        const payloadWorkOrder = attachOptimisticBaseTimestamp('workOrders', workOrder);
         const res = await fetch(`${API}/api/work-order-report`, {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workOrder }),
+            body: JSON.stringify({ workOrder: payloadWorkOrder }),
             signal: ctrl.signal
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.ok !== true) throw createApiError(res, data, 'el reporte tecnico');
+        if (data.workOrder?.updatedAt) workOrder.updatedAt = data.workOrder.updatedAt;
         lastCloudFingerprint = getDataFingerprint(state);
         lastSyncToken = data.time || lastSyncToken;
         return data;
     } finally {
-        clearTimeout(tid);
+        if (tid) clearTimeout(tid);
     }
 }
 
@@ -605,7 +706,7 @@ async function readOfflineGetCache(cacheKey) {
     return null;
 }
 
-async function fetchJsonWithOfflineCache(urlOrPath, { timeoutMs = 10000, cacheKey = '', headers = {}, silent = false } = {}) {
+async function fetchJsonWithOfflineCache(urlOrPath, { timeoutMs = 10000, cacheKey = '', headers = {}, silent = false, noTimeout = false } = {}) {
     const resolvedUrl = /^https?:\/\//i.test(urlOrPath) ? urlOrPath : `${API}${urlOrPath}`;
     const key = cacheKey || buildOfflineCacheUrlKey(urlOrPath);
     const isSilentUrl = silent || /\/api\/(ping|sync-meta|session)/i.test(key);
@@ -613,8 +714,9 @@ async function fetchJsonWithOfflineCache(urlOrPath, { timeoutMs = 10000, cacheKe
     const subtleToken = (!isSilentUrl && typeof window !== 'undefined' && window.NetopsSubtleLoader)
         ? window.NetopsSubtleLoader.start(subtlePart)
         : null;
+    const disableTimeout = noTimeout === true || timeoutMs === 0 || timeoutMs === Infinity || (!isSilentUrl && typeof isTechnicianOfflineUnlimitedMode === 'function' && isTechnicianOfflineUnlimitedMode());
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), Math.max(4000, Number(timeoutMs) || 10000));
+    const tid = disableTimeout ? 0 : setTimeout(() => ctrl.abort(), Math.max(4000, Number(timeoutMs) || 10000));
     try {
         const res = await fetch(resolvedUrl, {
             cache: 'no-store',
@@ -635,7 +737,7 @@ async function fetchJsonWithOfflineCache(urlOrPath, { timeoutMs = 10000, cacheKe
         }
         throw error;
     } finally {
-        clearTimeout(tid);
+        if (tid) clearTimeout(tid);
         if (subtleToken && typeof window !== 'undefined' && window.NetopsSubtleLoader) {
             window.NetopsSubtleLoader.end(subtleToken);
         }
@@ -670,14 +772,15 @@ async function fetchRemoteSyncMeta(timeoutMs = 5000) {
 }
 
 async function fetchDataPage(part, params = {}, timeoutMs = 10000) {
+    const isSilentBackground = Boolean(params && (params.silent === true || params.silent === '1' || params.__backgroundPoll));
+    const disableTimeout = timeoutMs === 0 || timeoutMs === Infinity || Boolean(params?.noTimeout) || (!isSilentBackground && typeof isTechnicianOfflineUnlimitedMode === 'function' && isTechnicianOfflineUnlimitedMode());
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), Math.max(5000, Number(timeoutMs) || 10000));
+    const timeoutId = disableTimeout ? 0 : setTimeout(() => controller.abort(), Math.max(5000, Number(timeoutMs) || 10000));
     const query = new URLSearchParams({ part:String(part || ''), paged:'1', t:String(Date.now()) });
     Object.entries(params || {}).forEach(([key,value]) => {
-        if (key === '__backgroundPoll' || key === 'silent') return;
+        if (key === '__backgroundPoll' || key === 'silent' || key === 'noTimeout') return;
         if (value !== undefined && value !== null && String(value) !== '') query.set(key,String(value));
     });
-    const isSilentBackground = Boolean(params && (params.silent === true || params.silent === '1' || params.__backgroundPoll));
     const subtleKey = (params && params.adminStats === '1') ? 'dashboard' : String(part || '');
     const subtleToken = (!isSilentBackground && typeof window !== 'undefined' && window.NetopsSubtleLoader)
         ? window.NetopsSubtleLoader.start(subtleKey)
@@ -704,7 +807,7 @@ async function fetchDataPage(part, params = {}, timeoutMs = 10000) {
         }
         throw error;
     } finally {
-        clearTimeout(timeoutId);
+        if (timeoutId) clearTimeout(timeoutId);
         if (subtleToken && typeof window !== 'undefined' && window.NetopsSubtleLoader) {
             window.NetopsSubtleLoader.end(subtleToken);
         }
@@ -724,6 +827,12 @@ function getSyncTokenFromState(data = state) {
 
 async function autoSyncTick({ force = false, silent = true } = {}) {
     if (syncBusy || document.hidden) return false;
+    if (typeof hasPendingLocalChanges === 'function' && hasPendingLocalChanges()) {
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+            await retryPendingCloudSave({ silent: true });
+        }
+        if (hasPendingLocalChanges()) return false;
+    }
     if (!force && isLocalDirty()) return false;
     try {
         const meta = await fetchRemoteSyncMeta(5000);
@@ -744,7 +853,7 @@ async function autoSyncTick({ force = false, silent = true } = {}) {
         if (changed) lastSyncToken = token;
         return changed;
     } catch (e) {
-        if (!silent) console.log('No se pudo revisar sincronizacion', e);
+        if (!silent) console.warn('No se pudo revisar sincronizacion', e);
         return false;
     }
 }
@@ -1035,7 +1144,7 @@ function sortDetailsByPriority(details) {
 
 function parseOptionalLocation(value) {
     const rawLocation = String(value || '').trim();
-    if (!rawLocation) return { location: '', lat: '', lng: '', valid: true, hasLocation: false, label: 'Sin ubicacion', url: '' };
+    if (!rawLocation) return { location: '', lat: '', lng: '', valid: true, hasLocation: false, label: 'Sin ubicación', url: '' };
     let location = rawLocation;
     try {
         location = decodeURIComponent(rawLocation.replace(/\+/g, ' '));
@@ -1075,7 +1184,7 @@ function getLocationDisplay(value) {
     const parsed = parseOptionalLocation(value);
     return {
         ...parsed,
-        label: parsed.hasLocation ? (parsed.label || parsed.location) : 'Sin ubicacion'
+        label: parsed.hasLocation ? (parsed.label || parsed.location) : 'Sin ubicación'
     };
 }
 
@@ -1145,9 +1254,11 @@ function getNodeRelationLabel(nodeId) {
     return equipment.length ? `Antenas vinculadas: ${equipment.map(eq => eq.name || eq.ip || 'Antena').join(', ')}` : 'Sin antena vinculada';
 }
 
-function getEntityOpenDetails(type, id) {
+function getEntityOpenDetails(type, id, options = {}) {
+    const includeNonReal = options?.includeNonReal === true;
     return (state.workOrders || []).filter(order => {
         if (!isOpenOrder(order)) return false;
+        if (!includeNonReal && isNonRealDetailCategory(order.category)) return false;
         if (type === 'equipment') {
             // Si ya tiene nodeId, el detalle pertenece al nodo. equipmentId
             // se conserva solo como referencia de la antena de origen.
@@ -1159,7 +1270,7 @@ function getEntityOpenDetails(type, id) {
 }
 
 function getPriorityStatusFromDetails(details) {
-    const list = Array.isArray(details) ? details.filter(isOpenOrder) : [];
+    const list = Array.isArray(details) ? details.filter(item => isOpenOrder(item) && !isNonRealDetailCategory(item?.category)) : [];
     const counts = { muy_alta:0, alta:0, media:0, baja:0 };
     list.forEach(item => {
         const p = item.priority || item.prioridad || 'media';
@@ -1815,13 +1926,46 @@ function getPendingChanges() {
     }
 }
 
+async function getPendingChangesAsync() {
+    const syncList = getPendingChanges();
+    let idbList = [];
+    if (typeof idbGetOfflineCache === 'function') {
+        try {
+            const entry = await idbGetOfflineCache(OFFLINE_OUTBOX_IDB_KEY);
+            if (Array.isArray(entry?.changes)) idbList = entry.changes;
+        } catch (e) {}
+    }
+    return compactChanges([...idbList, ...syncList]);
+}
+
 function setPendingChanges(changes) {
     const compacted = compactChanges(changes);
     if (!compacted.length) {
         localStorage.removeItem(PENDING_CHANGES_KEY);
+        localStorage.removeItem(OFFLINE_OUTBOX_COUNT_KEY);
+        if (typeof idbSetOfflineCache === 'function') {
+            void idbSetOfflineCache(OFFLINE_OUTBOX_IDB_KEY, { savedAt: new Date().toISOString(), changes: [] });
+        }
         return;
     }
-    localStorage.setItem(PENDING_CHANGES_KEY, JSON.stringify(compacted));
+    localStorage.setItem(OFFLINE_OUTBOX_COUNT_KEY, String(compacted.length));
+    try {
+        localStorage.setItem(PENDING_CHANGES_KEY, JSON.stringify(compacted));
+    } catch (quotaErr) {
+        // Fotos grandes en campo superan cuota de localStorage; IndexedDB guarda el payload completo.
+        localStorage.removeItem(PENDING_CHANGES_KEY);
+    }
+    if (typeof idbSetOfflineCache === 'function') {
+        void idbSetOfflineCache(OFFLINE_OUTBOX_IDB_KEY, { savedAt: new Date().toISOString(), changes: compacted });
+    }
+}
+
+async function clearPendingChangesAsync() {
+    localStorage.removeItem(PENDING_CHANGES_KEY);
+    localStorage.removeItem(OFFLINE_OUTBOX_COUNT_KEY);
+    if (typeof idbSetOfflineCache === 'function') {
+        await idbSetOfflineCache(OFFLINE_OUTBOX_IDB_KEY, { savedAt: new Date().toISOString(), changes: [] });
+    }
 }
 
 function compactChanges(changes) {
@@ -1901,8 +2045,8 @@ function queueStateChanges(previousState, nextState) {
     return changes.length;
 }
 
-async function flushPendingChanges({ fallbackFull = true } = {}) {
-    const pending = getPendingChanges();
+async function flushPendingChanges({ fallbackFull = false } = {}) {
+    const pending = await getPendingChangesAsync();
     if (!pending.length) {
         if (fallbackFull) await postStateToCloud();
         return true;
@@ -1910,21 +2054,27 @@ async function flushPendingChanges({ fallbackFull = true } = {}) {
 
     try {
         await postChangesToCloud(pending);
-        localStorage.removeItem(PENDING_CHANGES_KEY);
+        await clearPendingChangesAsync();
         return true;
     } catch(e) {
+        if (e?.httpStatus === 409) {
+            console.warn('Conflicto de edición concurrente al vaciar pendientes offline:', e);
+            if (e.latestRecord?.id) applyConflictLatestRecord('workOrders', e.latestRecord);
+            await clearPendingChangesAsync();
+            if (typeof notify === 'function') notify(describeSyncError(e), 'warn');
+            return false;
+        }
         if (!fallbackFull) throw e;
         await postStateToCloud();
-        localStorage.removeItem(PENDING_CHANGES_KEY);
+        await clearPendingChangesAsync();
         return true;
     }
 }
 
 
 async function fetchRemoteState(timeoutMs = 5000, options = {}) {
-    const controller = new AbortController();
-    const effectiveTimeoutMs = Math.max(5000, Number(timeoutMs) || 5000);
-    const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs);
+    const unlimitedWait = options?.noTimeout === true || timeoutMs === 0 || timeoutMs === Infinity || (typeof isTechnicianOfflineUnlimitedMode === 'function' && isTechnicianOfflineUnlimitedMode());
+    const effectiveTimeoutMs = unlimitedWait ? 0 : Math.max(5000, Number(timeoutMs) || 5000);
     const requestedParts = getPageDataParts(options.parts);
     const currentRoute = (location.pathname.split('/').pop() || '').toLowerCase();
     const currentPage = currentRoute && !currentRoute.includes('.') ? `${currentRoute}.html` : currentRoute;
@@ -1942,19 +2092,24 @@ async function fetchRemoteState(timeoutMs = 5000, options = {}) {
             let lastError;
             const cacheParams = { part, offset:String(offset), limit:String(limit), paged:'1', ...(params || {}) };
             const partCacheKey = typeof buildOfflineCacheUrlKey === 'function' ? buildOfflineCacheUrlKey('/api/data', cacheParams) : '';
-            for (let attempt = 0; attempt < 4; attempt += 1) {
+            const maxAttempts = 4;
+            for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
                 const query = new URLSearchParams({ part, offset:String(offset), limit:String(limit), paged:'1', t:String(Date.now()) });
                 if (includeSyncMeta) query.set('includeSyncMeta','1');
                 Object.entries(params || {}).forEach(([key,value]) => {
                     if (value !== undefined && value !== null && String(value) !== '') query.set(key,String(value));
                 });
+                // Cada intento tiene su propio plazo progresivo; en vista técnico móvil se espera sin límite de tiempo.
+                const attemptTimeoutMs = unlimitedWait ? 0 : Math.round(effectiveTimeoutMs * (1 + attempt * 0.45));
+                const controller = new AbortController();
+                const timeoutId = unlimitedWait ? 0 : setTimeout(() => controller.abort(), attemptTimeoutMs);
                 try {
                     const res = await fetch(`${API}/api/data?${query}`, {
                         signal: controller.signal,
                         cache: 'no-store',
                         headers: { 'Cache-Control': 'no-cache' }
                     });
-                    const body = await res.json().catch(() => ({}));
+                    const body = await res.json();
                     if (res.ok) {
                         if (partCacheKey && typeof saveOfflineGetCache === 'function') {
                             saveOfflineGetCache(partCacheKey, body);
@@ -1962,12 +2117,17 @@ async function fetchRemoteState(timeoutMs = 5000, options = {}) {
                         return body;
                     }
                     lastError = createApiError(res, body, `la carga de ${part}`);
-                    if (res.status !== 503 || attempt === 3) throw lastError;
-                    await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+                    const retryableStatus = res.status === 502 || res.status === 503 || res.status === 504 || res.status === 429;
+                    if (!retryableStatus || attempt >= maxAttempts - 1) throw lastError;
+                    if (timeoutId) clearTimeout(timeoutId);
+                    await new Promise(resolve => setTimeout(resolve, 450 * (attempt + 1)));
                 } catch (err) {
+                    if (timeoutId) clearTimeout(timeoutId);
                     lastError = err;
-                    if (attempt === 3 || (typeof isOfflineOrNetworkFailure === 'function' && !isOfflineOrNetworkFailure(err))) {
-                        if (partCacheKey && typeof readOfflineGetCache === 'function' && (typeof isOfflineOrNetworkFailure !== 'function' || isOfflineOrNetworkFailure(err))) {
+                    const isLastAttempt = attempt >= maxAttempts - 1;
+                    const offlineOrTimeout = typeof isOfflineOrNetworkFailure !== 'function' || isOfflineOrNetworkFailure(err);
+                    if (isLastAttempt || !offlineOrTimeout) {
+                        if (partCacheKey && typeof readOfflineGetCache === 'function' && offlineOrTimeout) {
                             const cached = await readOfflineGetCache(partCacheKey);
                             if (cached?.data) {
                                 return { ...cached.data, __fromOfflineCache: true, __cachedAt: cached.savedAt };
@@ -1975,7 +2135,9 @@ async function fetchRemoteState(timeoutMs = 5000, options = {}) {
                         }
                         throw err;
                     }
-                    await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+                    await new Promise(resolve => setTimeout(resolve, 450 * (attempt + 1)));
+                } finally {
+                    if (timeoutId) clearTimeout(timeoutId);
                 }
             }
             throw lastError;
@@ -1984,6 +2146,7 @@ async function fetchRemoteState(timeoutMs = 5000, options = {}) {
             const first = await requestPart(part,0,PAGE_SIZE,params,part === syncMetaPart);
             const mergedBody = { ...first };
             const mergePage = page => {
+                if (page?.__fromOfflineCache) mergedBody.__fromOfflineCache = true;
                 for (const [pageKey,value] of Object.entries(page || {})) {
                     if (!Array.isArray(value)) continue;
                     const current = Array.isArray(mergedBody[pageKey]) ? mergedBody[pageKey] : [];
@@ -2032,12 +2195,19 @@ async function fetchRemoteState(timeoutMs = 5000, options = {}) {
             audit: () => loadPagedOrWindowed('audit','auditLog'),
             planning: () => {
                 let viewerId = '';
+                let viewerRole = '';
                 try {
                     const user = JSON.parse(localStorage.getItem('user') || '{}');
                     viewerId = String(user?.id || '').trim();
+                    viewerRole = String(user?.role || '').trim().toLowerCase();
                 } catch (_) {}
                 const planningParams = {};
-                if (currentPage === 'planificar.html') planningParams.includeMapCatalog = '1';
+                // En móvil/técnico cargar catálogo completo desde el inicio para garantizar funcionamiento 100% offline
+                const isTechRole = viewerRole === 'tecnico' || viewerRole === 'tecnica';
+                const isUnlimitedTech = typeof isTechnicianOfflineUnlimitedMode === 'function' && isTechnicianOfflineUnlimitedMode();
+                if (currentPage === 'planificar.html' && (!isTechRole || options?.includeMapCatalog === true || isUnlimitedTech)) {
+                    planningParams.includeMapCatalog = '1';
+                }
                 if (viewerId) planningParams.viewerId = viewerId;
                 return requestPart('planning',0,PAGE_SIZE,planningParams);
             }
@@ -2082,7 +2252,6 @@ async function fetchRemoteState(timeoutMs = 5000, options = {}) {
         }
         throw error;
     } finally {
-        clearTimeout(timeoutId);
         if (subtleToken && typeof window !== 'undefined' && window.NetopsSubtleLoader) {
             window.NetopsSubtleLoader.end(subtleToken);
         }
@@ -2105,7 +2274,10 @@ async function fetchRemoteState(timeoutMs = 5000, options = {}) {
         prepChecked: d.prepChecked || {},
         syncMeta: d.syncMeta || {},
         __loadedParts: requestedParts,
-        __pageMeta: pageMeta
+        __pageMeta: pageMeta,
+        // Conservar el origen de los datos para no anunciar una sincronizacion
+        // ni borrar cambios pendientes al recuperar paginas desde cache.
+        __fromOfflineCache: Boolean(d.__fromOfflineCache)
     };
     normalizeWorkOrderLocationList(remoteState.workOrders);
     return remoteState;
@@ -2152,9 +2324,6 @@ function applyStateData(data) {
     state.syncMeta    = data.syncMeta || {};
     normalizeStateTextEncoding(state);
     normalizeNodesUppercase();
-    if (state.syncMeta.debug) {
-        console.log('DEBUG WORKER LOG:', state.syncMeta.debug);
-    }
     normalizeWorkOrderLocations();
     normalizeEquipmentData();
     syncTechniciansFromUsers();
@@ -2192,7 +2361,35 @@ function getDataFingerprint(data) {
     }
 }
 
+function captureGlobalScrollState() {
+    const containers = [];
+    document.querySelectorAll('.main, .content, .table-wrap, .orders-table-card .table-wrap, .modal-body, .order-report-scroll-body').forEach(el => {
+        if (el.scrollTop > 0 || el.scrollLeft > 0) containers.push([el, el.scrollTop, el.scrollLeft]);
+    });
+    return {
+        winX: window.scrollX,
+        winY: window.scrollY,
+        docTop: document.scrollingElement ? document.scrollingElement.scrollTop : 0,
+        containers
+    };
+}
+
+function restoreGlobalScrollState(snap) {
+    if (!snap) return;
+    const apply = () => {
+        snap.containers.forEach(([el, top, left]) => {
+            if (el.isConnected) { el.scrollTop = top; el.scrollLeft = left; }
+        });
+        if (document.scrollingElement && snap.docTop != null) document.scrollingElement.scrollTop = snap.docTop;
+        if (window.scrollY !== snap.winY || window.scrollX !== snap.winX) window.scrollTo(snap.winX, snap.winY);
+    };
+    apply();
+    requestAnimationFrame(apply);
+}
+
 function renderAfterSync() {
+    const scrollSnap = captureGlobalScrollState();
+    try {
     // Mapa principal: refrescar marcadores SIN hacer fit (preserva zoom/posicion del usuario)
     if (typeof updateMapMarkers === 'function') {
         try { updateMapMarkers({ fit: false }); } catch(e) { console.warn('No se pudo refrescar mapa', e); }
@@ -2228,7 +2425,7 @@ function renderAfterSync() {
 
     if (typeof loadOrderPage === 'function' && document.body.classList.contains('orders-page')) {
         try {
-            loadOrderPage();
+            loadOrderPage({ silent: true });
         } catch(e) {
             console.warn('No se pudo refrescar loadOrderPage', e);
         }
@@ -2283,6 +2480,9 @@ function renderAfterSync() {
     }
 
     notifyNewTechAccess();
+    } finally {
+        restoreGlobalScrollState(scrollSnap);
+    }
 }
 
 function isAdminAppPage() {
@@ -2343,7 +2543,7 @@ function isUserEditingNow() {
 }
 
 
-async function syncFromCloud({ silent = true, force = false, parts = null } = {}) {
+async function syncFromCloud({ silent = true, force = false, parts = null, noTimeout = undefined } = {}) {
     if (syncBusy) return false;
     // NOTA: NO bloqueamos en isUserEditingNow() para lecturas de la nube.
     // El mapa expandido, popups de Leaflet o modales de solo-vista no impiden
@@ -2353,7 +2553,8 @@ async function syncFromCloud({ silent = true, force = false, parts = null } = {}
 
     syncBusy = true;
     try {
-        const remoteState = await fetchRemoteState(8000, { parts });
+        const disableTimeout = noTimeout !== undefined ? noTimeout : isTechnicianOfflineUnlimitedMode();
+        const remoteState = await fetchRemoteState(disableTimeout ? 0 : 8000, { parts, noTimeout: disableTimeout });
         if (remoteState?.__fromOfflineCache) {
             window.netopsUsingCachedState = true;
             setSyncStatus('Sin conexión (caché local)', 'warn');
@@ -2394,18 +2595,23 @@ async function retryPendingCloudSave({ silent = true } = {}) {
     syncBusy = true;
     setSyncStatus('Subiendo pendientes...', 'warn');
     try {
-        if (!getPendingChanges().length) queueStateChanges(getLocalBackupState(), state);
-        await flushPendingChanges({ fallbackFull: true });
-        localStorage.setItem(BACKUP_KEY, JSON.stringify(state));
+        const existing = await getPendingChangesAsync();
+        if (!existing.length && isLocalDirty()) {
+            queueStateChanges(getLocalBackupState(), state);
+        }
+        await flushPendingChanges({ fallbackFull: false });
+        _previousStateSaved = cloneData(state);
+        saveLastGoodCloudState(state);
         clearLocalDirty();
         clearCloudOfflineStatus();
         lastCloudFingerprint = getDataFingerprint(state);
         setSyncStatus('Sincronizado', 'ok');
         renderAfterSync();
-        if (!silent && typeof notify === 'function') notify('Pendientes subidos a la nube');
+        if (!silent && typeof notify === 'function') notify('Cambios pendientes sincronizados con la nube.', 'ok');
         return true;
     } catch(e) {
         console.log('No se pudieron subir pendientes', e);
+        setSyncStatus('Pendiente de sincronizar', 'warn');
         setCloudOfflineStatus('Pendiente de subir');
         return false;
     } finally {
@@ -2511,19 +2717,36 @@ async function loadDB(options = {}) {
                         options.showOverlay !== false &&
                         !options.silent &&
                         !(isTechOrMobile && (options.preferCache || options.background));
-    const overlayDelay = Number.isFinite(Number(options.overlayDelay)) ? Math.max(0, Number(options.overlayDelay)) : 0;
+    // Retrasar ligeramente el overlay para no parpadear en cargas rápidas y mostrar caché al instante
+    const overlayDelay = Number.isFinite(Number(options.overlayDelay)) && Number(options.overlayDelay) > 0
+        ? Number(options.overlayDelay)
+        : 450;
+    let preCache = getLastGoodCloudState(options.parts);
+    if (!preCache?.data && typeof getLastGoodCloudStateAsync === 'function' && !isLocalDirty()) {
+        try { preCache = await getLastGoodCloudStateAsync(options.parts); } catch (_) {}
+    }
+    if (preCache?.data && !isLocalDirty()) {
+        try {
+            applyStateData(preCache.data);
+            _previousStateSaved = cloneData(state);
+        } catch (_) {}
+    }
     const loadingTitle = options.loadingTitle || 'Cargando datos';
     const loadingSubtitle = options.loadingSubtitle || 'Consultando la informacion actualizada.';
-    const loadingOperation = showOverlay ? beginLoadingOperation(loadingTitle, loadingSubtitle, overlayDelay) : 0;
+    const loadingOperation = (showOverlay && !preCache?.data) ? beginLoadingOperation(loadingTitle, loadingSubtitle, overlayDelay) : 0;
     setSyncStatus('Cargando...', 'warn');
+    const isRouteLoad = getPageDataParts(options.parts).some(part => part === 'planning' || part === 'routes');
+    const unlimitedWait = options.noTimeout === true || isTechOrMobile || isTechnicianOfflineUnlimitedMode();
+    const initialTimeoutMs = unlimitedWait ? 0 : (isRouteLoad ? 30000 : 12000);
+    const retryTimeoutMs = unlimitedWait ? 0 : (isRouteLoad ? 45000 : 20000);
 
     try {
         let remoteState;
         try {
-            remoteState = await fetchRemoteState(12000, { parts: options.parts });
+            remoteState = await fetchRemoteState(initialTimeoutMs, { parts: options.parts, noTimeout: unlimitedWait, includeMapCatalog: unlimitedWait || options.includeMapCatalog });
         } catch (firstError) {
             console.warn('Primer intento de carga fallido; reintentando.', firstError);
-            remoteState = await fetchRemoteState(20000, { parts: options.parts });
+            remoteState = await fetchRemoteState(retryTimeoutMs, { parts: options.parts, noTimeout: unlimitedWait, includeMapCatalog: unlimitedWait || options.includeMapCatalog });
         }
 
         if (remoteState?.__fromOfflineCache) {
@@ -2531,6 +2754,7 @@ async function loadDB(options = {}) {
             _previousStateSaved = cloneData(state);
             window.netopsCloudLoadOk = false;
             window.netopsUsingCachedState = true;
+            allowMutations();
             setSyncStatus('Sin conexión (caché local)', 'warn');
             if (typeof notify === 'function') {
                 notify('Sin conexión a internet. Mostrando los últimos datos guardados en caché local.', 'warn');
@@ -2539,20 +2763,25 @@ async function loadDB(options = {}) {
             // Un guardado fallido deja deltas en el navegador. Nunca aceptar el
             // estado remoto (que puede haber quedado parcial) ni borrar esa cola
             // antes de intentar recuperarla.
-            const pendingChanges = getPendingChanges();
+            const pendingChanges = await getPendingChangesAsync();
             if (pendingChanges.length) {
                 setSyncStatus('Recuperando cambios...', 'warn');
-                await postChangesToCloud(pendingChanges);
-                localStorage.removeItem(PENDING_CHANGES_KEY);
-                clearLocalDirty();
-                remoteState = await fetchRemoteState(20000, { parts: options.parts });
+                try {
+                    await postChangesToCloud(pendingChanges);
+                    await clearPendingChangesAsync();
+                    clearLocalDirty();
+                    remoteState = await fetchRemoteState(retryTimeoutMs, { parts: options.parts, noTimeout: unlimitedWait, includeMapCatalog: unlimitedWait || options.includeMapCatalog });
+                } catch (flushErr) {
+                    console.warn('No se pudieron subir los cambios pendientes todavía.', flushErr);
+                    throw flushErr;
+                }
             }
             applyStateData(remoteState);
             saveLastGoodCloudState(remoteState, options.parts);
             window.netopsCloudLoadOk = true;
             window.netopsUsingCachedState = false;
             localStorage.removeItem(BACKUP_KEY);
-            localStorage.removeItem(PENDING_CHANGES_KEY);
+            await clearPendingChangesAsync();
             clearLocalDirty();
             clearCloudOfflineStatus();
             lastCloudFingerprint = getDataFingerprint(state);
@@ -2573,14 +2802,18 @@ async function loadDB(options = {}) {
             applyStateData(cached.data);
             _previousStateSaved = cloneData(state);
             window.netopsUsingCachedState = true;
+            allowMutations();
+        } else if (preCache?.data || (typeof window !== 'undefined' && typeof window.hasLoadedPlanData === 'function' && window.hasLoadedPlanData(state))) {
+            window.netopsUsingCachedState = true;
+            allowMutations();
         } else {
             window.netopsUsingCachedState = false;
+            blockMutationsFor(e);
         }
         const reason = describeSyncError(e);
-        blockMutationsFor(e);
         if (typeof notify === 'function') {
-            notify(cached?.data
-                ? `${reason} No se ejecuto ningun cambio y se muestra la ultima informacion confirmada.`
+            notify(cached?.data || preCache?.data
+                ? `${reason} Trabajando con datos locales guardados; tus cambios se sincronizarán al volver la señal.`
                 : `${reason} No se ejecuto ningun cambio.`, 'warn');
         }
     } finally {
@@ -2589,13 +2822,12 @@ async function loadDB(options = {}) {
 
     startAutoSync();
     notifyNewTechAccess();
-
-    console.log(`Datos cargados | Equipos: ${state.equipment.length} | Nodos: ${(state.nodes||[]).length} | Rutas: ${state.routes.length}`);
 }
 
 let _previousStateSaved = null;
 
 async function runSaveDB() {
+    window.netopsLastSaveQueuedOffline = false;
     if (rejectBlockedMutation()) return false;
     if (syncBusy) {
         setSyncStatus('Guardando...', 'warn');
@@ -2611,12 +2843,34 @@ async function runSaveDB() {
         : 0;
     setSyncStatus('Guardando...', 'warn');
     state.syncMeta = { updatedAt: new Date().toISOString() };
-    normalizeEquipmentData();
-    syncTechniciansFromUsers();
+    const isTechActor = typeof userHasRole === 'function' && userHasRole('tecnico');
+    if (!isTechActor) {
+        normalizeEquipmentData();
+        syncTechniciansFromUsers();
+    }
 
     // Calcular cambios delta respecto al estado previo guardado
     const prevState = _previousStateSaved || {};
-    const changes = buildStateChanges(prevState, state);
+    let changes = buildStateChanges(prevState, state);
+    if (isTechActor) {
+        const techBlockedCatalogKeys = new Set(['users', 'technicians', 'routes', 'nodes']);
+        const prevEquipById = new Map((Array.isArray(prevState.equipment) ? prevState.equipment : []).filter(e => e?.id).map(e => [e.id, e]));
+        changes = changes
+            .filter(ch => !techBlockedCatalogKeys.has(String(ch?.key || '').trim()))
+            .map(ch => {
+                if (String(ch?.key || '').trim() !== 'equipment' || !Array.isArray(ch.records)) return ch;
+                const filtered = ch.records.filter(rec => {
+                    const prev = prevEquipById.get(rec?.id);
+                    return Boolean(prev && (
+                        String(rec?.towerMaterialUpdatedAt || '') !== String(prev?.towerMaterialUpdatedAt || '')
+                        || stableJson(rec?.towerMaterialSlots || null) !== stableJson(prev?.towerMaterialSlots || null)
+                        || stableJson(rec?.towerMaterialPhotos || []) !== stableJson(prev?.towerMaterialPhotos || [])
+                    ));
+                });
+                return filtered.length ? { ...ch, records: filtered } : null;
+            })
+            .filter(Boolean);
+    }
 
     try {
         if (changes.length > 0) {
@@ -2628,16 +2882,29 @@ async function runSaveDB() {
         }
         _previousStateSaved = cloneData(state);
         localStorage.removeItem(BACKUP_KEY);
-        localStorage.removeItem(PENDING_CHANGES_KEY);
+        await clearPendingChangesAsync();
         clearLocalDirty();
         clearCloudOfflineStatus();
+        try { if (typeof savePlanificarOfflineSnapshot === 'function') savePlanificarOfflineSnapshot(); } catch (_) {}
         setSyncStatus('Guardado', 'ok');
         lastCloudFingerprint = getDataFingerprint(state);
         setTimeout(() => setSyncStatus('Sincronizado', 'ok'), 1200);
         return true;
     } catch(e) {
-        // En modo relacional NUNCA subir el estado completo como fallback.
-        // Conservamos solo los registros delta para reintentar después.
+        if (isOfflineOrNetworkFailure(e) && changes.length > 0) {
+            console.warn('Sin conexión; guardando delta en cola offline', e);
+            const existing = await getPendingChangesAsync();
+            setPendingChanges([...existing, ...changes]);
+            markLocalDirty();
+            _previousStateSaved = cloneData(state);
+            saveLastGoodCloudState(state);
+            window.netopsLastSaveQueuedOffline = true;
+            setSyncStatus('Pendiente de sincronizar', 'warn');
+            setCloudOfflineStatus('Pendiente de subir');
+            try { if (typeof savePlanificarOfflineSnapshot === 'function') savePlanificarOfflineSnapshot(); } catch (_) {}
+            if (typeof notify === 'function') notify('Sin conexión. Cambios guardados en este dispositivo para sincronizar al volver la señal.', 'warn');
+            return 'queued';
+        }
         console.log('No se pudo guardar el delta relacional', e);
         restoreLastConfirmedState();
         setSyncStatus('No guardado', 'err');
@@ -2656,8 +2923,64 @@ async function saveDB() {
     return run;
 }
 
+async function savePlanStopSchedule(planId, stopId, scheduledDate, position = null) {
+    if (rejectBlockedMutation()) return false;
+    const stop = (state.weekPlan?.__shared__?._generalPlans || [])
+        .find(plan => plan.id === planId)?.stops?.find(item => item.id === stopId);
+    if (!stop) return false;
+    const updatedAt = new Date().toISOString();
+    setSyncStatus('Guardando...', 'warn');
+    try {
+        const ctrl = new AbortController();
+        const noTimeout = isTechnicianOfflineUnlimitedMode();
+        const tid = noTimeout ? 0 : setTimeout(() => ctrl.abort(), 30000);
+        let response;
+        try {
+            response = await fetch(`${API}/api/plans/stop-schedule`, {
+                method: 'POST',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ planId, stopId, scheduledDate: scheduledDate || '', ...(Number.isInteger(position) ? { position } : {}) }),
+                signal: ctrl.signal
+            });
+        } finally {
+            if (tid) clearTimeout(tid);
+        }
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.ok !== true) throw createApiError(response, data, 'el cambio de fecha de la parada');
+        stop.scheduledDate = scheduledDate || '';
+        stop.updatedAt = data.stop?.updatedAt || updatedAt;
+        for (const scope of Object.values(_previousStateSaved?.weekPlan || {})) {
+            const priorPlan = (scope?._generalPlans || []).find(plan => plan.id === planId);
+            const priorIndex = priorPlan?.stops?.findIndex(item => item.id === stopId) ?? -1;
+            const priorStop = priorIndex >= 0 ? priorPlan.stops[priorIndex] : null;
+            if (priorStop) {
+                if (Number.isInteger(position)) {
+                    priorPlan.stops.splice(priorIndex, 1);
+                    priorPlan.stops.splice(Math.max(0, Math.min(priorPlan.stops.length, position)), 0, priorStop);
+                }
+                priorStop.scheduledDate = stop.scheduledDate;
+                priorStop.updatedAt = stop.updatedAt;
+            }
+        }
+        lastSyncToken = data.time || lastSyncToken;
+        lastCloudFingerprint = getDataFingerprint(state);
+        clearCloudOfflineStatus();
+        setSyncStatus('Guardado', 'ok');
+        setTimeout(() => setSyncStatus('Sincronizado', 'ok'), 1200);
+        return true;
+    } catch (error) {
+        console.warn('No se pudo actualizar la fecha de la parada', error);
+        restoreLastConfirmedState();
+        setSyncStatus('No guardado', 'err');
+        if (typeof notify === 'function') notify(`${describeSyncError(error)} No se guardo el cambio.`, 'err');
+        return false;
+    }
+}
+
 // Guarda un único registro de forma rápida sin enviar todo el estado
 async function saveRecord(listKey, record, { notifyUser = false } = {}) {
+    window.netopsLastSaveQueuedOffline = false;
     if (rejectBlockedMutation()) return false;
     if (!listKey || !record?.id) {
         console.warn('saveRecord: listKey o record.id faltante');
@@ -2681,11 +3004,41 @@ async function saveRecord(listKey, record, { notifyUser = false } = {}) {
             }
         }
         clearCloudOfflineStatus();
+        try { if (typeof savePlanificarOfflineSnapshot === 'function') savePlanificarOfflineSnapshot(); } catch (_) {}
         setSyncStatus('Guardado', 'ok');
         setTimeout(() => setSyncStatus('Sincronizado', 'ok'), 1200);
         if (notifyUser && typeof notify === 'function') notify('Guardado correctamente.');
         return true;
     } catch(e) {
+        if (isOfflineOrNetworkFailure(e)) {
+            console.warn('saveRecord sin conexión; encolando cambio local', e);
+            if (!Array.isArray(state[listKey])) state[listKey] = [];
+            const idx = state[listKey].findIndex(item => item?.id === record.id);
+            if (idx >= 0) state[listKey][idx] = cloneData(record);
+            else state[listKey].unshift(cloneData(record));
+            const existing = await getPendingChangesAsync();
+            setPendingChanges([...existing, { key: listKey, records: [cloneData(record)] }]);
+            markLocalDirty();
+            if (_previousStateSaved && Array.isArray(_previousStateSaved[listKey])) {
+                const pIdx = _previousStateSaved[listKey].findIndex(item => item?.id === record.id);
+                if (pIdx >= 0) _previousStateSaved[listKey][pIdx] = cloneData(record);
+                else _previousStateSaved[listKey].push(cloneData(record));
+            }
+            saveLastGoodCloudState(state);
+            window.netopsLastSaveQueuedOffline = true;
+            setSyncStatus('Pendiente de sincronizar', 'warn');
+            setCloudOfflineStatus('Pendiente de subir');
+            try { if (typeof savePlanificarOfflineSnapshot === 'function') savePlanificarOfflineSnapshot(); } catch (_) {}
+            if (typeof notify === 'function') notify('Sin conexión. Registro guardado en este dispositivo; se subirá automáticamente al volver la señal.', 'warn');
+            return 'queued';
+        }
+        if (e?.httpStatus === 409 && e?.latestRecord?.id) {
+            console.warn('Conflicto de edición concurrente en saveRecord', e);
+            applyConflictLatestRecord(listKey, e.latestRecord);
+            setSyncStatus('Conflicto resuelto (versión reciente)', 'warn');
+            if (typeof notify === 'function') notify('Otro usuario modificó este registro recientemente. Se cargó su última versión para evitar sobrescrituras.', 'warn');
+            return false;
+        }
         console.log('saveRecord fallo; se cancela el cambio local', e);
         restoreLastConfirmedState();
         setSyncStatus('No guardado', 'err');
@@ -2855,6 +3208,7 @@ window.state = state;
 window.loadDB = loadDB;
 window.fetchDataPage = fetchDataPage;
 window.saveDB = saveDB;
+window.savePlanStopSchedule = savePlanStopSchedule;
 window.deletePlansFromCloud = deletePlansFromCloud;
 window.saveRecord = saveRecord;
 window.saveDBInBackground = saveDBInBackground;
@@ -2891,5 +3245,10 @@ window.readOfflineGetCache = readOfflineGetCache;
 window.saveOfflineGetCache = saveOfflineGetCache;
 window.sanitizeDataForOfflineCache = sanitizeDataForOfflineCache;
 window.buildOfflineCacheUrlKey = buildOfflineCacheUrlKey;
-
-console.log("api.js cargado correctamente");
+window.isNonRealDetailCategory = isNonRealDetailCategory;
+window.isInformationalNonDetailCategory = isInformationalNonDetailCategory;
+window.isTechnicianOfflineUnlimitedMode = isTechnicianOfflineUnlimitedMode;
+window.idbSetOfflineCache = idbSetOfflineCache;
+window.idbGetOfflineCache = idbGetOfflineCache;
+window.getPendingChangesAsync = getPendingChangesAsync;
+window.allowMutations = allowMutations;

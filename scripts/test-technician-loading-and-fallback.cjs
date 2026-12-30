@@ -64,7 +64,7 @@ async function mockFindOrFetch(detailId, stateRef, fetchMock) {
   console.log('✓ findOrFetchWorkOrder passed all checks (raw id, folio, number, and server fallback)');
 
   console.log('--- 2. Testing getLoggedTechnicianId matching Nolve ---');
-  const planificarJs = fs.readFileSync('public/assets/js/planificar.js', 'utf8');
+  const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(('public/assets/js/planificar.js').replace(/planificar\.js$/, part), 'utf8')).join('\n');
   assert(planificarJs.includes('userDisplayName && normalizeName(tech.nombre || tech.name || \'\') === userDisplayName'), 'getLoggedTechnicianId must match by userDisplayName');
 
   // Test technician resolution

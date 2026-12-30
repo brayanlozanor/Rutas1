@@ -208,14 +208,20 @@ body:not(.login-page) .wo-table tbody tr:hover {
     color: #ffffff !important;
   }
 
-  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb .nav-emoji,
-  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb[href] .nav-emoji {
-    background: var(--accent-gradient) !important;
-    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.65), inset 0 -4px 8px rgba(0, 0, 0, 0.16), 0 5px 12px var(--accent-ring) !important;
+  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb.active .nav-emoji {
+    background: var(--accent) !important;
+    border-color: var(--accent-strong) !important;
+    box-shadow: 0 4px 10px -2px var(--accent-ring) !important;
+  }
+
+  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb.active .nav-emoji svg,
+  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb.active .nav-emoji svg :is(path, rect, circle, line, polyline, polygon) {
+    stroke: #ffffff !important;
   }
 
   html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb .nav-emoji:after {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(0, 0, 0, 0.12)) !important;
+    display: none !important;
+    content: none !important;
   }
 
   html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb:hover {
@@ -223,7 +229,13 @@ body:not(.login-page) .wo-table tbody tr:hover {
     color: var(--accent-darker) !important;
   }
 
-  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb.active {
+  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body.sidebar-collapsed:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb.active {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  html.netops-desktop-theme[data-has-custom-accent="1"]:not([data-role="tecnico"]) body:not(.sidebar-collapsed):not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb.active {
     background: var(--accent-lighter) !important;
     color: var(--accent-darker) !important;
     border-color: var(--accent-border-strong) !important;
@@ -645,17 +657,17 @@ html body:not(.sidebar-collapsed) .topbar.app-sidebar .nav .nb {
 }
 
 html body:not(.sidebar-collapsed) .topbar.app-sidebar .nav .nb .nav-emoji {
-  width: 28px !important;
-  height: 28px !important;
-  min-width: 28px !important;
-  flex: 0 0 28px !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  flex: 0 0 32px !important;
   margin: 0 !important;
-  border-radius: 8px !important;
+  border-radius: 9px !important;
 }
 
 html body:not(.sidebar-collapsed) .topbar.app-sidebar .nav .nb .nav-emoji svg {
-  width: 15px !important;
-  height: 15px !important;
+  width: 18px !important;
+  height: 18px !important;
 }
 
 html body:not(.sidebar-collapsed) .topbar.app-sidebar .nav .nb .nav-label {
@@ -919,8 +931,14 @@ html body .topbar.app-sidebar .sbar .sbar-btn-label {
 
 /* Sidebar colapsado: botones apilados cuadrados y limpios con SVG inline visible */
 html body.sidebar-collapsed .topbar.app-sidebar .sbar {
+  position: static !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
   width: 44px !important;
   min-height: auto !important;
+  flex: 0 0 auto !important;
+  margin: auto auto 10px !important;
   padding: 0 !important;
   gap: 6px !important;
   align-items: center !important;
@@ -1820,6 +1838,429 @@ html body.sidebar-collapsed .topbar.app-sidebar .sbar .btn.sbar-logout-btn:hover
 .netops-skel-bar.w-40 { width: 40%; }
 
 /* ==========================================================================
+   8. SISTEMA DE DISEÑO UNIFICADO (Tokens, 100% Zoom Nativo, SVG, Focus & Modo Oscuro)
+   ========================================================================== */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-modal: 18px;
+  --control-h-desktop: 36px;
+  --control-h-mobile: 44px;
+  --z-sticky: 20;
+  --z-sidebar: 4000;
+  --z-popover: 6000;
+  --z-modal: 10000;
+  --z-confirm: 100000;
+  --z-toast: 200000;
+  --z-loader: 2147483635;
+}
+
+/* Botones SVG uniformes */
+.ui-svg-icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  display: inline-block;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Iconos de barra lateral y héroes: estilo duotono sobrio sin brillo gel artificial */
+.topbar.app-sidebar .nav .nb .nav-emoji::after,
+.module-hero-icon::after {
+  display: none !important;
+  content: none !important;
+}
+
+.topbar.app-sidebar .nav .nb .nav-emoji,
+.module-hero-icon {
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  box-shadow: 0 4px 10px -2px rgba(15, 23, 42, 0.16) !important;
+}
+
+/* Campana de notificaciones flotante en SVG nítido */
+.floating-notification-bell .notification-bell-icon::before {
+  display: none !important;
+  content: none !important;
+}
+
+.floating-notification-bell .notification-bell-icon svg {
+  display: block !important;
+  width: 18px !important;
+  height: 18px !important;
+  stroke: #ffffff !important;
+  stroke-width: 2.1 !important;
+  fill: none !important;
+}
+
+/* Foco accesible uniforme para navegación con teclado */
+:is(button, a, input, select, textarea, th[data-sort-col], .nb, .order-detail-tab, .dashboard-kind-pill, .material-nav-tab, .order-filter-chip):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px var(--accent-ring) !important;
+}
+
+/* Proporciones nativas 100% en escritorio (sin body zoom: .8) y alturas uniformes de toolbar */
+@media (min-width: 901px) {
+  body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) {
+    --sidebar-open: 236px;
+    --sidebar-closed: 56px;
+  }
+  body.orders-page .orders-hero {
+    min-height: 0 !important;
+    padding: 12px 18px !important;
+  }
+  body.orders-page .orders-hero h1,
+  body.inventory-page .hero-panel h1,
+  body.users-page .hero-panel h1,
+  body.routes-page .hero-panel h1 {
+    font-size: clamp(21px, 1.8vw, 25px) !important;
+    line-height: 1.15 !important;
+    margin-bottom: 4px !important;
+  }
+  body.orders-page .orders-hero p,
+  body.inventory-page .hero-panel p,
+  body.users-page .hero-panel p,
+  body.routes-page .hero-panel p {
+    font-size: 12.5px !important;
+    line-height: 1.45 !important;
+  }
+  body.dashboard-page .dashboard-shell {
+    padding: 18px 24px 28px !important;
+  }
+  body.dashboard-page .dashboard-heading {
+    min-height: 0 !important;
+    margin-bottom: 12px !important;
+  }
+  body.dashboard-page .dashboard-title-row h1 {
+    font-size: clamp(22px, 2vw, 27px) !important;
+  }
+  body.admin-analytics-page .analytics-hero h1 {
+    font-size: clamp(22px, 1.9vw, 26px) !important;
+  }
+  body.admin-analytics-page :is(.history-filter-grid, .dashboard-filter-grid) label > span,
+  body.admin-analytics-page .analytics-kpi small,
+  body.admin-analytics-page .dashboard-status-row span,
+  body.admin-analytics-page .dashboard-tech-head,
+  body.admin-analytics-page .history-action-copy small,
+  body.admin-analytics-page .history-actor small,
+  body.admin-analytics-page .history-target small {
+    font-size: 10.5px !important;
+  }
+  body.admin-analytics-page :is(.analytics-filter-grid input, .analytics-filter-grid select) {
+    height: var(--control-h-desktop) !important;
+    font-size: 12px !important;
+  }
+  body.orders-page .order-table {
+    min-width: 960px !important;
+    width: 100% !important;
+  }
+  body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) :is(.inventory-toolbar, .users-toolbar, .order-filter-topbar, .routes-toolbar) :is(input, select, .btn) {
+    min-height: var(--control-h-desktop) !important;
+    height: var(--control-h-desktop);
+    border-radius: var(--radius-control) !important;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 768px) {
+  body:not(.login-page) :is(.toolbar, .order-filter-topbar) :is(input, select, .btn) {
+    min-height: var(--control-h-mobile) !important;
+    border-radius: var(--radius-control) !important;
+  }
+}
+
+/* Estados semánticos unificados */
+:is(.order-status-badge, .badge.order-status-badge) {
+  border-radius: 999px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.01em !important;
+  line-height: 1.2 !important;
+  padding: 4px 10px !important;
+}
+
+/* Compactación de encabezados en Antenas, Pueblos, Usuarios e Historial (igual a Órdenes) */
+@media (min-width: 901px) {
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .inventory-shell,
+  html body.users-page:not(.tech-route-body):not(.login-page) .users-shell,
+  html body.history-page:not(.tech-route-body):not(.login-page) .history-shell {
+    padding: 10px 16px 18px !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .hero-panel.compact-hero.inventory-hero,
+  html body.users-page:not(.tech-route-body):not(.login-page) .hero-panel.compact-hero.users-hero {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 8px 16px !important;
+    margin: 0 0 10px !important;
+    gap: 12px !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .hero-panel.compact-hero.inventory-hero .section-chip,
+  html body.users-page:not(.tech-route-body):not(.login-page) .hero-panel.compact-hero.users-hero .section-chip,
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .inventory-stats .stat-card:after {
+    display: none !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .hero-panel > div:first-child,
+  html body.users-page:not(.tech-route-body):not(.login-page) .hero-panel > div:first-child {
+    padding-left: 52px !important;
+    min-height: 38px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .module-hero-icon,
+  html body.users-page:not(.tech-route-body):not(.login-page) .module-hero-icon {
+    width: 38px !important;
+    height: 38px !important;
+    left: 2px !important;
+    border-radius: 11px !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .module-hero-icon svg,
+  html body.users-page:not(.tech-route-body):not(.login-page) .module-hero-icon svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .hero-panel h1,
+  html body.users-page:not(.tech-route-body):not(.login-page) .hero-panel h1 {
+    font-size: 19px !important;
+    margin: 0 0 1px !important;
+    line-height: 1.15 !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .hero-panel p,
+  html body.users-page:not(.tech-route-body):not(.login-page) .hero-panel p {
+    font-size: 11.5px !important;
+    margin: 0 !important;
+    line-height: 1.3 !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .compact-stats.inventory-stats,
+  html body.users-page:not(.tech-route-body):not(.login-page) .compact-stats.users-stats {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: auto !important;
+    margin: 0 !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .inventory-stats .stat-card,
+  html body.users-page:not(.tech-route-body):not(.login-page) .users-stats .stat-card {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 4px 12px !important;
+    border-radius: 10px !important;
+    min-width: 0 !important;
+    flex: 0 0 auto !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .inventory-stats .stat-card > div,
+  html body.users-page:not(.tech-route-body):not(.login-page) .users-stats .stat-card > div {
+    display: inline-flex !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .inventory-stat-icon,
+  html body.users-page:not(.tech-route-body):not(.login-page) .users-stat-icon {
+    width: 22px !important;
+    height: 22px !important;
+    flex: 0 0 22px !important;
+    font-size: 11px !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .inventory-stats .label,
+  html body.users-page:not(.tech-route-body):not(.login-page) .users-stats .label {
+    font-size: 10px !important;
+    margin: 0 !important;
+  }
+  html body.inventory-page:not(.tech-route-body):not(.login-page) .inventory-stats strong,
+  html body.users-page:not(.tech-route-body):not(.login-page) .users-stats strong {
+    font-size: 16px !important;
+    line-height: 1 !important;
+  }
+
+  /* Historial de actividad compacto */
+  body.history-page .history-heading.history-heading-compact {
+    min-height: 0 !important;
+    margin-bottom: 8px !important;
+    padding: 10px 16px !important;
+  }
+  body.history-page .history-heading .history-eyebrow {
+    display: none !important;
+  }
+  body.history-page .history-heading h1 {
+    font-size: 20px !important;
+    margin: 0 0 2px !important;
+  }
+  body.history-page .history-heading p {
+    font-size: 12px !important;
+  }
+  body.history-page .history-period-card {
+    padding: 6px 12px !important;
+    min-width: 140px !important;
+  }
+  body.history-page .history-filter-card {
+    padding: 8px 12px !important;
+    margin-bottom: 8px !important;
+  }
+  body.history-page .history-kpis {
+    gap: 8px !important;
+    margin-bottom: 8px !important;
+  }
+  body.history-page .history-kpi {
+    min-height: 52px !important;
+    padding: 8px 12px !important;
+    gap: 8px !important;
+  }
+  body.history-page .history-kpi > span {
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 9px !important;
+  }
+  body.history-page .history-kpi strong {
+    font-size: 18px !important;
+  }
+  body.history-page .history-kpi small {
+    font-size: 10px !important;
+    margin-top: 1px !important;
+  }
+}
+
+/* Empty State unificado con SVG minimalista */
+.netops-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 36px 24px;
+  border-radius: var(--radius-card);
+  border: 1.5px dashed var(--pro-border-strong);
+  background: var(--pro-surface-2);
+  color: var(--pro-muted);
+  margin: 10px 0;
+}
+.netops-empty-state-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+.netops-empty-state-icon svg {
+  width: 24px;
+  height: 24px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.netops-empty-state h3,
+.netops-empty-state strong {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--pro-text);
+}
+.netops-empty-state p {
+  margin: 0;
+  max-width: 420px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--pro-muted);
+}
+
+/* Visor Lightbox mejorado para evidencias */
+#evidence-viewer-mo.evidence-viewer-mo {
+  background: rgba(9, 14, 26, 0.84) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+#evidence-viewer-mo .evidence-viewer-card {
+  border-radius: var(--radius-modal) !important;
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.45) !important;
+}
+.evidence-viewer-caption-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 800;
+  margin-left: 8px;
+}
+.evidence-viewer-caption-pill:empty {
+  display: none;
+}
+
+/* Botón volver a lista / layout moderno en Rutas */
+.routes-shell-grid {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.routes-sidebar-card {
+  padding: 14px !important;
+  position: sticky;
+  top: 14px;
+  max-height: calc(100dvh - 170px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.routes-sidebar-card .ssc {
+  padding: 0 !important;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: 52vh;
+}
+.routes-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.routes-search-wrap svg {
+  position: absolute;
+  left: 10px;
+  width: 15px;
+  height: 15px;
+  color: var(--pro-muted);
+  pointer-events: none;
+}
+.routes-search-wrap input {
+  width: 100%;
+  padding-left: 32px !important;
+}
+@media (max-width: 1024px) {
+  .routes-shell-grid {
+    grid-template-columns: 1fr;
+  }
+  .routes-sidebar-card {
+    position: static;
+    max-height: none;
+  }
+}
+
+/* ==========================================================================
    7. ACCESIBILIDAD: RESPETO A PREFERS-REDUCED-MOTION
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
@@ -1830,5 +2271,30 @@ html body.sidebar-collapsed .topbar.app-sidebar .sbar .btn.sbar-logout-btn:hover
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (max-width: 980px), (max-height: 760px) {
+  html:not([data-role="tecnico"]):not(.is-technician-env) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav,
+  html:not([data-role="tecnico"]):not(.is-technician-env) body.sidebar-collapsed:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  html:not([data-role="tecnico"]):not(.is-technician-env) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .nav .nb:not(.role-hidden-nav):not([hidden]) {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  html:not([data-role="tecnico"]):not(.is-technician-env) body:not(.login-page):not(.tech-route-body):not(.plan-technician-view) .topbar.app-sidebar .sbar {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    visibility: visible !important;
+    opacity: 1 !important;
   }
 }

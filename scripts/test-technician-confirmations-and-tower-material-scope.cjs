@@ -6,8 +6,7 @@ const vm = require('vm');
 console.log('--- TEST: Technician Custom Confirmations & Antenna-Only Tower Material Scope ---');
 
 const commonJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/common.js'), 'utf8').replace(/\r\n/g, '\n');
-const planificarJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8').replace(/\r\n/g, '\n');
-const tecnicoRutaJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/tecnico-ruta.js'), 'utf8').replace(/\r\n/g, '\n');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 
 // 1. Verify window.confirm is NOT used in technician completion / report handlers
 const extractFn = (source, name) => {
@@ -23,8 +22,6 @@ assert(!extractFn(planificarJs, 'reportWholeStopIncomplete').includes('window.co
 
 assert(planificarJs.includes('askConfirmation({') || planificarJs.includes('askConfirmation('),
   'planificar.js must call askConfirmation');
-assert(tecnicoRutaJs.includes('askConfirmation({') || tecnicoRutaJs.includes('askConfirmation('),
-  'tecnico-ruta.js must call askConfirmation');
 
 console.log('✓ 1. Native confirm eliminated and replaced with askConfirmation in technician workflows.');
 

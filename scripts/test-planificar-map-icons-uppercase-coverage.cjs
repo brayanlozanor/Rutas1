@@ -2,7 +2,7 @@ const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
 
-const planJs = fs.readFileSync('public/assets/js/planificar.js', 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(('public/assets/js/planificar.js').replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const apiJs = fs.readFileSync('public/assets/js/api.js', 'utf8');
 const storeJs = fs.readFileSync('relational-store.js', 'utf8');
 const planCss = fs.readFileSync('public/assets/css/plan-ui-v2.css', 'utf8');

@@ -1304,7 +1304,11 @@
   /**
    * Obtiene los detalles registrados para una parada (antena o pueblo) y sus pueblos/antenas vinculados
    */
-  root.getStopRegisteredDetails = function (stopName) {
+  root.getStopRegisteredDetails = function (stopName, options = {}) {
+    const countableOnly = options?.countableOnly === true;
+    const filterResult = (list) => countableOnly
+      ? (list || []).filter(o => typeof isNonRealDetailCategory !== 'function' || !isNonRealDetailCategory(o?.category))
+      : (list || []);
     if (!stopName) return [];
     const stateRef = (typeof state !== 'undefined' && state) || (typeof window !== 'undefined' && window.state) || root.state || {};
     const workOrdersList = Array.isArray(stateRef.workOrders) ? stateRef.workOrders : [];
@@ -1320,7 +1324,7 @@
       stopDetailsCacheTime = now;
       stopDetailsCacheOrderCount = workOrdersList.length;
     } else if (stopDetailsCache.has(targetNorm)) {
-      return stopDetailsCache.get(targetNorm);
+      return filterResult(stopDetailsCache.get(targetNorm));
     }
 
     const equipmentList = Array.isArray(stateRef.equipment) ? stateRef.equipment : [];
@@ -1421,19 +1425,19 @@
     });
 
     stopDetailsCache.set(targetNorm, matchedOrders);
-    return matchedOrders;
+    return filterResult(matchedOrders);
   };
 
   /**
    * Obtiene todos los detalles registrados únicos de una ruta o continuidad completa
    */
-  root.getRouteTotalRegisteredDetails = function (route) {
+  root.getRouteTotalRegisteredDetails = function (route, options = {}) {
     if (!route || !Array.isArray(route.stops)) return [];
     const seenOrderIds = new Set();
     const allOrders = [];
 
     route.stops.forEach(stopName => {
-      const stopDetails = root.getStopRegisteredDetails(stopName);
+      const stopDetails = root.getStopRegisteredDetails(stopName, options);
       stopDetails.forEach(order => {
         if (!seenOrderIds.has(order.id)) {
           seenOrderIds.add(order.id);
@@ -1920,10 +1924,10 @@
     }
 
     const html = routes.map(route => {
-      const routeTotalDetails = root.getRouteTotalRegisteredDetails(route);
+      const routeTotalDetails = root.getRouteTotalRegisteredDetails(route, { countableOnly: true });
 
       const stopsHtml = route.stops.map((s, idx) => {
-        const stopDetails = root.getStopRegisteredDetails(s);
+        const stopDetails = root.getStopRegisteredDetails(s, { countableOnly: true });
         const stopCount = stopDetails.length;
         const stopTooltip = `${stopCount} detalle${stopCount === 1 ? '' : 's'} registrado${stopCount === 1 ? '' : 's'} para ${escapeHtml(s)} y pueblos vinculados`;
 
@@ -1939,7 +1943,7 @@
       }).join('');
 
       const continuationsHtml = (route.continuations || []).map(cont => {
-        const contTotalDetails = root.getRouteTotalRegisteredDetails(cont);
+        const contTotalDetails = root.getRouteTotalRegisteredDetails(cont, { countableOnly: true });
 
         return `
           <div class="preset-continuation-box">
@@ -1954,7 +1958,7 @@
             </div>
             <div class="continuation-stops">
               ${cont.stops.map(cs => {
-                const csDetails = root.getStopRegisteredDetails(cs);
+                const csDetails = root.getStopRegisteredDetails(cs, { countableOnly: true });
                 const csCount = csDetails.length;
                 const csTooltip = `${csCount} detalle${csCount === 1 ? '' : 's'} registrado${csCount === 1 ? '' : 's'} para ${escapeHtml(cs)} y pueblos vinculados`;
 
@@ -2071,7 +2075,7 @@
         badgeClass = 'badge-manual';
       }
 
-      const stopDetails = root.getStopRegisteredDetails(stopName);
+      const stopDetails = root.getStopRegisteredDetails(stopName, { countableOnly: true });
       const stopDetCount = stopDetails.length;
 
       return `
@@ -2548,7 +2552,7 @@
         badgeClass = 'badge-manual';
       }
 
-      const stopDetails = root.getStopRegisteredDetails(stopName);
+      const stopDetails = root.getStopRegisteredDetails(stopName, { countableOnly: true });
       const stopDetCount = stopDetails.length;
 
       return `
@@ -2672,6 +2676,10 @@
     if (addNewBtn) {
       addNewBtn.style.display = canManagePresetRoutes() ? 'inline-flex' : 'none';
     }
+    const manageCsvBtn = document.getElementById('preset-manage-csv-btn');
+    if (manageCsvBtn) {
+      manageCsvBtn.style.display = canManagePresetRoutes() ? 'inline-flex' : 'none';
+    }
 
     // Mostrar animación de carga inmediata para respuesta instantánea de UI
     const container = document.getElementById('preset-routes-grid');
@@ -2728,6 +2736,7 @@
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;">
+              <a href="rutas.html" id="preset-manage-csv-btn" class="btn bgh bsm" style="display:none;text-decoration:none;white-space:nowrap;" title="Importar y administrar rutas preestablecidas desde CSV">Administrar rutas CSV</a>
               <button type="button" id="preset-add-new-btn" class="preset-new-route-btn" style="display:none;" onclick="openCreatePresetRouteModal()">+ Nueva ruta</button>
               <button type="button" class="preset-dialog-close" onclick="CM('preset-routes-mo')" aria-label="Cerrar">✕</button>
             </div>
@@ -2921,7 +2930,7 @@
 
     const popularRoutes = root.getAllPresetRoutes().filter(r => popularIds.includes(r.id));
     chipsContainer.innerHTML = popularRoutes.map(r => {
-      const rDetails = root.getRouteTotalRegisteredDetails(r);
+      const rDetails = root.getRouteTotalRegisteredDetails(r, { countableOnly: true });
       const detText = rDetails.length ? ` · ${rDetails.length} det` : '';
       return `
         <button type="button" class="plan-create-preset-chip" onclick="applyPresetRouteToCreateModal('${r.id}')" title="Cargar ${r.stops.length} paradas (${rDetails.length} detalles) de ${escapeHtml(r.name)}">

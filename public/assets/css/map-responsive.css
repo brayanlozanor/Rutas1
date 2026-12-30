@@ -26,13 +26,12 @@ body.map-page:not(.tech-route-body):not(.login-page) .map-main-card:not(.map-ful
   min-height:500px!important;
 }
 
-/* Desktop uses a global 80% zoom, so 125dvh is the real visible height.
-   The map card fills the entire shell height with a single compact header strip. */
+/* Desktop uses native 100% scale, filling full 100dvh viewport height with a compact header strip. */
 @media (min-width:901px){
   body.map-page .map-page-shell{
     display:grid!important;
-    height:125dvh!important;
-    min-height:125dvh!important;
+    height:100dvh!important;
+    min-height:100dvh!important;
     padding:8px 12px 10px!important;
     grid-template-rows:minmax(0,1fr)!important;
     gap:0!important;
@@ -61,6 +60,10 @@ body.map-page:not(.tech-route-body):not(.login-page) .map-main-card:not(.map-ful
   body.map-page:not(.tech-route-body):not(.login-page) .map-unified-bar .map-toolbar-row #map-view-filter{
     width:116px!important;
     flex:0 1 116px!important;
+  }
+  body.map-page:not(.tech-route-body):not(.login-page) .map-unified-bar .map-toolbar-row #map-activity-filter{
+    width:168px!important;
+    flex:0 1 168px!important;
   }
   body.map-page:not(.tech-route-body):not(.login-page) .map-unified-bar .map-toolbar-row #map-zone-filter{
     width:130px!important;
@@ -91,7 +94,7 @@ body.map-page:not(.tech-route-body):not(.login-page) .map-main-card:not(.map-ful
   body.map-page:not(.tech-route-body):not(.login-page) .map-unified-bar>.map-toolbar-row{
     width:100%!important;
     flex:1 1 100%!important;
-    flex-wrap:nowrap!important;
+    flex-wrap:wrap!important;
   }
   body.map-page:not(.tech-route-body):not(.login-page) .map-main-card:not(.map-fullscreen) #map{
     height:calc(100dvh - 116px)!important;
@@ -203,6 +206,15 @@ body.map-page:not(.tech-route-body):not(.login-page) .map-main-card:not(.map-ful
     padding:0 6px!important;
     font-size:10.5px!important;
   }
+  body.map-page:not(.tech-route-body):not(.login-page) .map-unified-bar .map-toolbar-row #map-activity-filter{
+    grid-column:1/4!important;
+    grid-row:3!important;
+    width:100%!important;
+  }
+  body.map-page:not(.tech-route-body):not(.login-page) .map-unified-bar .map-toolbar-row button[onclick*="exportMapVisibleCsv"]{
+    grid-column:4!important;
+    grid-row:3!important;
+  }
   body.map-page:not(.tech-route-body):not(.login-page) .map-unified-bar .map-toolbar-row .map-icon-button{
     width:34px!important;
     min-width:34px!important;
@@ -225,8 +237,9 @@ body.map-page:not(.tech-route-body):not(.login-page) .map-main-card:not(.map-ful
 
   body.map-page.map-app-expanded:not(.tech-route-body):not(.login-page) #map-card.map-card.map-main-card,
   body.sidebar-collapsed.map-page.map-app-expanded:not(.tech-route-body):not(.login-page) #map-card.map-card.map-main-card{
-    inset:0 0 0 var(--sidebar-closed)!important;
-    width:auto!important;
+    inset:0!important;
+    left:0!important;
+    width:100vw!important;
     height:100dvh!important;
     min-height:100dvh!important;
     max-height:100dvh!important;

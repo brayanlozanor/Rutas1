@@ -1,6 +1,6 @@
 const fs = require('fs');
 
-const orders = fs.readFileSync('public/assets/js/ordenes.js','utf8');
+const orders = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const common = fs.readFileSync('public/assets/js/common.js','utf8');
 const nodes = fs.readFileSync('public/assets/js/nodos.js','utf8');
 const antennas = fs.readFileSync('public/assets/js/antenas.js','utf8');
@@ -12,7 +12,7 @@ const requirements = [
   [orders.includes("userHasRole('administrador','admin')"), 'La apertura no está restringida a administradores'],
   [orders.includes("order.detailKind !== 'network'"), 'Abrir un detalle físico todavía registra una vista'],
   [orders.includes("order.detailKind === 'network' ? orderViewedSummary(order) : ''"), 'Los detalles físicos todavía muestran el seguimiento Visto'],
-  [orders.includes("appendOrderFollowUp(order,'review_opened','En revisión')"), 'No se registra el seguimiento de apertura'],
+  [orders.includes("appendOrderFollowUp(order, 'review_opened', 'En revisión')") || orders.includes("appendOrderFollowUp(order,'review_opened','En revisión')"), 'No se registra el seguimiento de apertura'],
   [orders.includes("orderReviewOpenedSummary(order)"), 'El detalle no muestra la función de resumen de apertura'],
   [orders.includes("order.reviewOpenedAt = ''") && orders.includes("order.reviewOpenedById = ''"), 'Volver a enviar no reinicia la revisión'],
   [common.includes('async function markSharedDetailInReviewOnOpen'), 'Pueblos y antenas no comparten la apertura automática'],

@@ -1120,7 +1120,7 @@
 /* Reporte técnico y detalle de red */
 .order-tech-report-mo {
   z-index: 10000 !important;
-  padding: 24px !important;
+  padding: 12px !important;
   background: rgba(23, 39, 63, .72) !important;
   backdrop-filter: blur(7px) !important;
 }
@@ -1135,8 +1135,8 @@
 
 .order-tech-report-card {
   box-sizing: border-box !important;
-  width: min(1180px, calc(100vw - 48px)) !important;
-  max-height: calc(100dvh - 48px) !important;
+  width: min(1720px, calc(100vw - 32px)) !important;
+  max-height: calc(100dvh - 32px) !important;
   padding: 30px 36px !important;
   border: 1px solid #dce5ef !important;
   border-radius: 20px !important;
@@ -1368,6 +1368,41 @@
   padding: 14px 16px !important;
   border-radius: 12px !important;
   background: #f8fbfe !important
+}
+
+.order-tech-report-card .order-report-block[style*="background:#eff6ff"] > div:first-of-type {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 9px !important;
+  margin-top: 12px !important;
+}
+.order-tech-report-card .order-report-block[style*="background:#eff6ff"] > div:first-of-type > span {
+  display: flex !important;
+  min-width: 0 !important;
+  min-height: 62px !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  padding: 10px 12px !important;
+  border: 1px solid #d9e6f4 !important;
+  border-radius: 10px !important;
+  background: #fff !important;
+  color: #102a50 !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  overflow-wrap: anywhere !important;
+}
+.order-tech-report-card .order-report-block[style*="background:#eff6ff"] > div:first-of-type > span b {
+  color: #647b96 !important;
+  font-size: 9px !important;
+  font-weight: 900 !important;
+  letter-spacing: .04em !important;
+  text-transform: uppercase !important;
+}
+@media (max-width: 600px) {
+  .order-tech-report-card .order-report-block[style*="background:#eff6ff"] > div:first-of-type {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
 }
 
 .order-tech-report-card .order-report-evidence {
@@ -2539,10 +2574,10 @@ body.orders-page[data-detail-kind="physical"] #wo-mo #wo-node-field {
     height: 56px !important
   }
 
-  /* El body usa zoom:.8; 62.5vw equivale al centro visual de la pantalla. */
+  /* Centrado en ventana real sin zoom artificial */
   .orders-page .nt {
     right: auto !important;
-    left: 62.5vw !important;
+    left: 50vw !important;
     transform: translate(-50%, 100px) !important
   }
 
@@ -4744,6 +4779,10 @@ body.orders-page .loading-progress:after {
 }
 
 .order-full-details-summary {
+  width: 100%;
+  border: 0;
+  text-align: left;
+  font-family: inherit;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4907,6 +4946,43 @@ body.orders-page .loading-progress:after {
 
 .orders-page .order-table th.th-col-action::before {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='4' y1='21' x2='4' y2='14'/%3E%3Cline x1='4' y1='10' x2='4' y2='3'/%3E%3Cline x1='12' y1='21' x2='12' y2='12'/%3E%3Cline x1='12' y1='8' x2='12' y2='3'/%3E%3Cline x1='20' y1='21' x2='20' y2='16'/%3E%3Cline x1='20' y1='12' x2='20' y2='3'/%3E%3Cline x1='1' y1='14' x2='7' y2='14'/%3E%3Cline x1='9' y1='8' x2='15' y2='8'/%3E%3Cline x1='17' y1='16' x2='23' y2='16'/%3E%3C/svg%3E");
+}
+
+.orders-page .order-table th.order-th-sortable {
+  cursor: pointer !important;
+  user-select: none !important;
+  transition: background-color 0.14s ease, color 0.14s ease !important;
+}
+
+.orders-page .order-table th.order-th-sortable:hover {
+  background-color: #eef5ff !important;
+  color: #0b5ed7 !important;
+}
+
+.orders-page .order-table th.order-th-sortable.is-sort-active {
+  background-color: #e6f0ff !important;
+  color: #0b5ed7 !important;
+}
+
+.orders-page .order-table th .order-th-sort-ind {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: #64748b;
+  opacity: 0.45;
+  vertical-align: middle;
+}
+
+.orders-page .order-table th.order-th-sortable:hover .order-th-sort-ind {
+  opacity: 0.85;
+  color: #0b5ed7;
+}
+
+.orders-page .order-table th.order-th-sortable.is-sort-active .order-th-sort-ind {
+  opacity: 1;
+  color: #0b5ed7;
 }
 
 /* Espacio y distribución para cliente en doble renglón sin amontonar columnas */
@@ -5423,7 +5499,7 @@ body.orders-page .loading-progress:after {
   box-shadow: 0 3px 10px rgba(5, 150, 105, 0.25) !important;
 }
 
-/* Compensación de body { zoom: 0.8 } en escritorio para modales de confirmación y prompt */
+/* Modales de confirmación y prompt a escala nativa 100% en escritorio */
 @media (min-width: 901px) {
 
   #action-confirm-mo,
@@ -5434,8 +5510,8 @@ body.orders-page .loading-progress:after {
     top: 0 !important;
     right: auto !important;
     bottom: auto !important;
-    width: 125vw !important;
-    height: 125dvh !important;
+    width: 100vw !important;
+    height: 100dvh !important;
   }
 }
 
@@ -5972,7 +6048,7 @@ body.orders-page .orders-table-card .inventory-pagination,
   box-sizing: border-box !important;
 }
 
-/* En escritorio style.css aplica body { zoom: .8 }, por lo que el alto real completo equivale a 125dvh */
+/* Escritorio a escala nativa 100% ocupando 100dvh */
 @media (min-width: 901px) {
   html:has(body.orders-page) {
     height: 100dvh !important;
@@ -5981,16 +6057,16 @@ body.orders-page .orders-table-card .inventory-pagination,
   }
 
   body.orders-page {
-    min-height: 125dvh !important;
-    height: 125dvh !important;
-    max-height: 125dvh !important;
+    min-height: 100dvh !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
     overflow: hidden !important;
   }
 
   body.orders-page > .main,
   body.orders-page > .main > .ct {
-    height: 125dvh !important;
-    max-height: 125dvh !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
     min-height: 0 !important;
     overflow: hidden !important;
     padding: 0 !important;
@@ -5998,11 +6074,11 @@ body.orders-page .orders-table-card .inventory-pagination,
   }
 
   body.orders-page .order-layout {
-    min-height: 125dvh !important;
-    height: 125dvh !important;
-    max-height: 125dvh !important;
-    padding: 4px 10px 10px !important;
-    gap: 6px !important;
+    min-height: 100dvh !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    padding: 6px 12px 10px !important;
+    gap: 8px !important;
     box-sizing: border-box !important;
     overflow: hidden !important;
   }
@@ -6085,38 +6161,6 @@ button.floating-notification-bell {
 #notification-panel-mo .notification-item {
   cursor: pointer !important;
   pointer-events: auto !important;
-}
-
-.notif-network-ref-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 9.5px;
-  font-weight: 700;
-  color: #0284c7;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  padding: 1px 6px;
-  border-radius: 9999px;
-  line-height: 1.4;
-  white-space: nowrap;
-  letter-spacing: 0.01em;
-  vertical-align: middle;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.05);
-}
-
-.notif-network-ref-pill svg {
-  flex-shrink: 0;
-  opacity: 0.85;
-}
-
-.netops-toast-title .notif-network-ref-pill {
-  font-size: 9px;
-  padding: 0 5px;
-  line-height: 15px;
 }
 
 /* En detalles físicos ocultar todo elemento que no pertenece al registro operativo de infraestructura */
@@ -6369,7 +6413,7 @@ body.orders-page[data-detail-kind="physical"] .order-table tr.order-row-waiting-
   transition: color 0.18s ease;
 }
 
-.order-full-details-accordion[open] .order-full-details-summary .summary-toggle-hint {
+.order-full-details-accordion.is-open .order-full-details-summary .summary-toggle-hint {
   color: #0284c7;
 }
 
@@ -6384,8 +6428,12 @@ body.orders-page[data-detail-kind="physical"] .order-table tr.order-row-waiting-
   }
 }
 
-.order-full-details-accordion[open] .order-full-details-content {
+.order-full-details-accordion.is-open .order-full-details-content {
   animation: netAccordionContentReveal 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.order-full-details-content[hidden] {
+  display: none !important;
 }
 
 /* 7. Micro-interacción táctil sobria en botones de acción de red */
@@ -6577,7 +6625,7 @@ body.orders-page[data-detail-kind="physical"] .order-table tr.order-row-waiting-
   color: #0f172a !important;
 }
 
-/* 14. Compensación de zoom de escritorio (body { zoom: 0.8 }) para que ningún modal ni telón quede recortado */
+/* 14. Cobertura completa de ventana 100% para modales y telón en escritorio */
 @media (min-width: 901px) {
   .order-tech-report-mo,
   #order-chat-close-decision-mo,
@@ -6585,8 +6633,8 @@ body.orders-page[data-detail-kind="physical"] .order-table tr.order-row-waiting-
   #network-resolve-mo,
   #network-return-mo,
   #network-unresolvable-mo {
-    width: 125vw !important;
-    height: 125dvh !important;
+    width: 100vw !important;
+    height: 100dvh !important;
     right: auto !important;
     bottom: auto !important;
   }
@@ -6919,6 +6967,83 @@ body.orders-page[data-detail-kind="physical"] .order-table tr.order-row-waiting-
   box-shadow: none !important;
 }
 
+.order-tech-report-card.is-network-chat-card .order-full-details-accordion {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-height: 42px !important;
+  flex: 0 0 auto !important;
+  overflow: visible !important;
+}
+.order-tech-report-card.is-network-chat-card .order-full-details-summary {
+  box-sizing: border-box !important;
+  display: flex !important;
+  width: 100% !important;
+  min-height: 42px !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 9px 14px !important;
+  cursor: pointer !important;
+}
+.order-tech-report-card.is-network-chat-card .order-full-details-content {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  flex: 0 0 auto !important;
+  overflow: visible !important;
+}
+.order-tech-report-card.is-network-chat-card .order-full-details-content[hidden] {
+  display: none !important;
+}
+
+/* Reportes fisicos/residenciales: el encabezado y las acciones ocupan filas propias; solo el cuerpo se desplaza. */
+.orders-page .order-tech-report-card.is-record-report-card {
+  display: flex !important;
+  width: min(1440px, calc(100vw - 24px)) !important;
+  max-width: min(1440px, calc(100vw - 24px)) !important;
+  height: calc(100dvh - 24px) !important;
+  max-height: calc(100dvh - 24px) !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  padding: 18px 26px 14px !important;
+  border-radius: 18px !important;
+}
+#order-tech-report-mo #order-tech-report-card.is-record-report-card {
+  width: min(1440px, calc(100vw - 24px)) !important;
+  max-width: min(1440px, calc(100vw - 24px)) !important;
+}
+.order-tech-report-card.is-record-report-card > .order-report-head {
+  position: relative !important;
+  top: auto !important;
+  z-index: 2 !important;
+  flex: 0 0 auto !important;
+  margin-bottom: 12px !important;
+}
+.order-tech-report-card.is-record-report-card > .order-report-scroll-body {
+  min-height: 0 !important;
+  flex: 1 1 auto !important;
+  overflow: auto !important;
+  overscroll-behavior: contain !important;
+  padding: 0 5px 18px 0 !important;
+  scrollbar-gutter: stable;
+}
+.order-tech-report-card.is-record-report-card > .order-report-footer-actions {
+  position: relative !important;
+  bottom: auto !important;
+  z-index: 2 !important;
+  flex: 0 0 auto !important;
+  margin: 8px 0 0 !important;
+  padding: 10px 0 2px !important;
+}
+@media (max-width: 780px) {
+  .order-tech-report-card.is-record-report-card {
+    width: 98vw !important;
+    max-width: 98vw !important;
+    height: calc(100dvh - 14px) !important;
+    max-height: calc(100dvh - 14px) !important;
+    padding: 12px 14px 10px !important;
+  }
+}
+
 @media (max-width: 768px) {
   .order-tech-report-card.is-network-chat-card {
     height: calc(100dvh - 16px) !important;
@@ -7023,4 +7148,588 @@ body.orders-page[data-detail-kind="physical"] .order-table tr.order-row-waiting-
   flex: 1 1 80px;
   height: 1px;
   background: linear-gradient(90deg, #cbd5e1 0%, transparent 100%);
+}
+
+
+/* Selector entre detalles de antena e instalaciones residenciales */
+.orders-page .order-detail-tabs { display: flex !important; align-items: center; gap: 0; margin-left: 18px; }
+.orders-page .order-detail-tab { min-height: 38px; padding: 0 14px; font-size: 11px; white-space: nowrap; }
+.orders-page .order-detail-tab:first-child { border-radius: 9px 0 0 9px; }
+.orders-page .order-detail-tab:last-child { margin-left: -1px; border-radius: 0 9px 9px 0; }
+body.orders-page[data-detail-kind="network"] .order-detail-tabs { display: none !important; }
+@media (max-width: 760px) { .orders-page .order-detail-tabs { margin: 8px 0 0 68px; } .orders-page .order-detail-tab { min-height: 34px; padding: 0 9px; font-size: 10px; } }
+
+
+/* ==========================================================================
+   19. TARJETAS COMPACTAS AL REDUCIR LA PESTAÑA (mín. 2 tarjetas visibles)
+   ========================================================================== */
+@media (max-width: 1100px) {
+  /* Los divisores ("Pendientes de tu acción", etc.) ocupan todo el ancho y no cuentan como tarjeta */
+  .orders-page .orders-table-card .order-table tbody tr.order-turn-divider-row {
+    grid-column: 1 / -1 !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr.order-turn-divider-row > td {
+    display: block !important;
+    min-height: 0 !important;
+    padding: 8px 12px !important;
+    border-radius: 10px !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr.order-turn-divider-row > td::before {
+    content: none !important;
+    display: none !important;
+  }
+
+  /* Rejilla de al menos dos columnas de tarjetas */
+  .orders-page .orders-table-card .order-table tbody {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)) !important;
+    gap: 10px !important;
+    align-items: start !important;
+  }
+
+  /* Tarjeta compacta: campos en dos columnas internas */
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    align-content: start !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td {
+    display: block !important;
+    min-height: 0 !important;
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+    line-height: 1.3 !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td::before {
+    display: block !important;
+    margin-bottom: 2px !important;
+    font-size: 8px !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td[data-label="Lugar"],
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td[data-label="Detalle"],
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td[data-label="Acción"] {
+    grid-column: 1 / -1 !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td[data-label="Detalle"] .order-detail-text {
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td[data-label="Acción"] {
+    flex-direction: row !important;
+    padding: 6px 10px 8px !important;
+  }
+  .orders-page .orders-table-card .order-table tbody tr:not(.order-turn-divider-row) > td[data-label="Acción"]::before {
+    display: none !important;
+  }
+  .orders-page .order-actions .net-btn-open,
+  .orders-page .order-actions .net-btn-retake {
+    height: 28px !important;
+    min-height: 28px !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .orders-page .orders-table-card .order-table tbody {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .orders-page .orders-table-card .order-table tbody {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ==========================================================================
+   20. REDISEÑO MODERNO DEL CHAT, FICHA TÉCNICA DESPLEGABLE Y FILAS COMPACTAS
+   ========================================================================== */
+.order-export-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 36px !important;
+  padding: 0 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid #cbd5e1 !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+}
+.order-export-button:hover {
+  background: #f8fafc !important;
+  border-color: #94a3b8 !important;
+}
+
+/* Botones inline compactos dentro de columna Detalle (IP, Completar, Reasignar) */
+.orders-page .order-assignment-tags,
+.orders-page .order-infrastructure-tags {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 5px !important;
+  margin-top: 6px !important;
+}
+
+.orders-page .order-category-badge {
+  display: inline-block !important;
+  margin-bottom: 4px !important;
+  line-height: 1.25 !important;
+}
+
+.orders-page .order-resolved-by-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  padding: 2px 7px !important;
+  border-radius: 999px !important;
+  background: #dcfce7 !important;
+  color: #166534 !important;
+  border: 1px solid #86efac !important;
+  white-space: nowrap !important;
+  line-height: 1.2 !important;
+}
+
+.orders-page .order-inline-chip-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  min-height: 22px !important;
+  height: 22px !important;
+  padding: 0 8px !important;
+  border-radius: 999px !important;
+  border: 1px solid #93c5fd !important;
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease !important;
+}
+
+.orders-page .order-inline-chip-btn:hover {
+  background: #dbeafe !important;
+  border-color: #60a5fa !important;
+  transform: translateY(-0.5px);
+}
+
+.orders-page .order-inline-chip-btn.is-admin-fill {
+  background: #fef3c7 !important;
+  border-color: #fcd34d !important;
+  color: #92400e !important;
+}
+
+/* Selección de fila más limpia sin recuadro azul tosco alrededor de filas ámbar */
+@media (min-width: 1101px) {
+  .orders-page .order-table tbody tr.order-row-selected > td {
+    border-top: 1px solid rgba(2, 132, 199, 0.32) !important;
+    border-bottom: 1px solid rgba(2, 132, 199, 0.32) !important;
+  }
+  .orders-page .order-table tbody tr.order-row-selected > td:first-child {
+    border-left: 0 !important;
+    box-shadow: inset 4px 0 0 #0284c7 !important;
+  }
+  .orders-page .order-table tbody tr.order-row-selected > td:last-child {
+    border-right: 0 !important;
+  }
+  .orders-page .order-table tbody tr.order-row-selected.order-row-action-required > td {
+    background-color: #fef3c7 !important;
+    border-top: 1px solid rgba(245, 158, 11, 0.45) !important;
+    border-bottom: 1px solid rgba(245, 158, 11, 0.45) !important;
+  }
+  .orders-page .order-table tbody tr.order-row-selected.order-row-action-required > td:first-child {
+    box-shadow: inset 4px 0 0 #d97706 !important;
+  }
+}
+
+/* Modal Chat de Red amplio (casi toda la pantalla real a escala nativa 100%) + Ficha Desplegable moderna */
+.order-tech-report-card.is-network-chat-card {
+  width: calc(100vw - 12px) !important;
+  max-width: calc(100vw - 12px) !important;
+  height: calc(100dvh - 12px) !important;
+  max-height: calc(100dvh - 12px) !important;
+  padding: 16px 24px 14px !important;
+  border-radius: 16px !important;
+  border: 1px solid #dbe5f0 !important;
+  box-shadow: 0 28px 64px rgba(15, 23, 42, 0.24) !important;
+  background: #ffffff !important;
+}
+
+@media (min-width: 901px) {
+  .order-tech-report-mo {
+    padding: 10px !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+  }
+
+  .order-tech-report-card.is-network-chat-card,
+  #order-tech-report-mo #order-tech-report-card.is-network-chat-card {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    height: calc(100dvh - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+}
+
+.order-tech-report-card.is-network-chat-card .order-report-head {
+  padding-bottom: 10px !important;
+  margin-bottom: 8px !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-report-head h2 {
+  font-size: 20px !important;
+  line-height: 1.2 !important;
+  margin: 0 0 3px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-report-title-icon {
+  width: 38px !important;
+  height: 38px !important;
+  flex: 0 0 38px !important;
+  border-radius: 11px !important;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%) !important;
+  color: #1d4ed8 !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-report-close {
+  width: 38px !important;
+  height: 38px !important;
+  flex: 0 0 38px !important;
+  border-radius: 10px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-report-essential-bar {
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%) !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 12px !important;
+  padding: 8px 14px !important;
+  gap: 8px !important;
+  margin-bottom: 6px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-report-essential-bar .essential-bar-item strong {
+  white-space: normal !important;
+  line-height: 1.3 !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-accordion {
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04) !important;
+  margin-bottom: 6px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-summary {
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%) !important;
+  padding: 9px 14px !important;
+  min-height: 40px !important;
+  font-size: 12px !important;
+  color: #0f172a !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-accordion.is-open .order-full-details-summary {
+  border-bottom: 1px solid #dbeafe !important;
+  background: linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%) !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-content {
+  padding: 14px 16px !important;
+  background: #f8fafc !important;
+  max-height: min(50dvh, 460px) !important;
+  overflow-y: auto !important;
+  scrollbar-gutter: stable !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-content .order-report-summary {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+  gap: 10px !important;
+  margin: 0 0 12px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-content .order-report-field {
+  min-height: 54px !important;
+  height: auto !important;
+  padding: 10px 12px !important;
+  grid-template-columns: 34px minmax(0, 1fr) !important;
+  gap: 10px !important;
+  border-radius: 12px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03) !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-content .order-report-field strong,
+.order-tech-report-card.is-network-chat-card .order-full-details-content .order-report-field span {
+  white-space: normal !important;
+  word-break: break-word !important;
+  line-height: 1.35 !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-content .order-report-block {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 12px !important;
+  padding: 10px 14px !important;
+  margin-top: 8px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-full-details-content .order-report-block.order-report-request {
+  border-left: 4px solid #2563eb !important;
+  background: #f0f9ff !important;
+}
+
+/* Chat canvas y burbujas modernas */
+.order-tech-report-card.is-network-chat-card .order-chat-section {
+  border: 1px solid #dbe5f0 !important;
+  border-radius: 16px !important;
+  background: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04) !important;
+  min-height: 300px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-chat-head {
+  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%) !important;
+  padding: 10px 16px !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-chat-messages {
+  background: radial-gradient(circle at top right, rgba(219, 234, 254, 0.25), transparent 45%), #f1f5f9 !important;
+  padding: 16px 18px !important;
+  gap: 12px !important;
+  min-height: 240px !important;
+}
+
+.order-tech-report-card.is-network-chat-card .chat-bubble {
+  border-radius: 16px !important;
+  padding: 11px 15px !important;
+  max-width: min(74%, 1040px) !important;
+}
+
+.order-tech-report-card.is-network-chat-card .chat-bubble-text {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+.order-tech-report-card.is-network-chat-card .chat-bubble.mine {
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%) !important;
+  border: 1px solid #93c5fd !important;
+  color: #0f172a !important;
+  border-bottom-right-radius: 4px !important;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.08) !important;
+}
+
+.order-tech-report-card.is-network-chat-card .chat-bubble.mine .chat-bubble-time {
+  color: #3b82f6 !important;
+}
+
+.order-tech-report-card.is-network-chat-card .chat-bubble.theirs {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #0f172a !important;
+  border-bottom-left-radius: 4px !important;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05) !important;
+}
+
+.order-tech-report-card.is-network-chat-card .chat-bubble.system {
+  max-width: min(96%, 1260px) !important;
+  width: 100% !important;
+  border-radius: 12px !important;
+  border-style: solid !important;
+  border-left-width: 4px !important;
+  padding: 10px 14px !important;
+  text-align: left !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-chat-input {
+  height: 40px !important;
+  min-height: 40px !important;
+  border-radius: 11px !important;
+  border: 1px solid #cbd5e1 !important;
+  background: #f8fafc !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-chat-input:focus {
+  background: #ffffff !important;
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+}
+
+.order-tech-report-card.is-network-chat-card .order-chat-send-btn {
+  height: 40px !important;
+  min-height: 40px !important;
+  border-radius: 11px !important;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22) !important;
+}
+
+.orders-page .modal-section-card #wo-category-field {
+  margin-bottom: 12px !important;
+}
+
+.orders-page .modal-section-card .wireless-mode-box {
+  margin: 0 0 14px !important;
+}
+
+.orders-page .order-info-only-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  margin-left: 5px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.closure-badge.unresolvable,
+.order-report-status.is-unresolvable {
+  background: linear-gradient(135deg, #be123c 0%, #9f1239 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid #881337 !important;
+  font-weight: 800 !important;
+  box-shadow: 0 2px 8px rgba(190, 18, 60, 0.25) !important;
+}
+
+.orders-page tbody tr.is-unresolvable {
+  background: #fff1f2 !important;
+}
+
+.orders-page tbody tr.is-unresolvable td:first-child {
+  border-left: 4px solid #be123c !important;
+  box-shadow: none !important;
+}
+
+.orders-page tbody tr.is-unresolvable:hover {
+  background: #ffe4e6 !important;
+}
+
+/* Tarjeta ordenada de Instalación Residencial */
+.res-installation-summary-card {
+  border: 1px solid #bfdbfe;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f8fbff 0%, #eff6ff 100%);
+  padding: 14px 16px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.res-installation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #dbeafe;
+}
+
+.res-installation-title-wrap small {
+  display: block;
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #1d4ed8;
+}
+
+.res-installation-title-wrap strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.res-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto !important;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid #93c5fd;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(29, 78, 216, 0.08);
+}
+
+.res-edit-btn:hover {
+  background: #dbeafe;
+}
+
+.res-installation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.res-installation-item {
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.res-installation-item small {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  margin-bottom: 3px;
+}
+
+.res-installation-item strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.res-installation-item strong.is-muted {
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.res-installation-photos-wrap {
+  padding-top: 8px;
+  border-top: 1px dashed #bfdbfe;
+}
+
+.res-installation-photos-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #334155;
+  margin-bottom: 8px;
 }

@@ -20,7 +20,7 @@ console.log('✓ Item 1 Passed: CSS z-index hierarchy guarantees decision option
 
 // 2. Check ordenes.js Escape handler logic
 const ordenesPath = path.join(__dirname, '../public/assets/js/ordenes.js');
-const ordenesContent = fs.readFileSync(ordenesPath, 'utf8');
+const ordenesContent = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(ordenesPath.replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 
 assert.ok(ordenesContent.includes("event.key === 'Escape'"), 'ordenes.js must listen for Escape');
 assert.ok(ordenesContent.includes("isDecisionOpen || isReportOpen"), 'ordenes.js must detect if either decision modal or report modal is open');

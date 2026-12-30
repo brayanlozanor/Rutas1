@@ -4,7 +4,7 @@ const assert = require('assert');
 console.log('Testing Network Details, Typography, Colors, Antennas & Retaken Notifications...');
 
 const commonJs = fs.readFileSync('public/assets/js/common.js', 'utf8');
-const ordenesJs = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const usuariosJs = fs.readFileSync('public/assets/js/usuarios.js', 'utf8');
 const antenasJs = fs.readFileSync('public/assets/js/antenas.js', 'utf8');
 const apiJs = fs.readFileSync('public/assets/js/api.js', 'utf8');
@@ -19,7 +19,7 @@ const ordersTableCss = fs.readFileSync('public/assets/css/orders-table-simple.cs
 console.log('1. Checking typography and table readability...');
 assert(ordersRefCss.includes('font-size:11.5px!important') || ordersRefCss.includes('font-size: 11.5px!important'), 'Header font size in orders-reference.css must be 11.5px');
 assert(ordersRefCss.includes('font-size:12.5px!important') || ordersRefCss.includes('font-size: 12.5px!important'), 'Cell font size in orders-reference.css must be 12.5px');
-assert(ordersTableCss.includes('font-size:12.5px!important'), 'Cell font size in orders-table-simple.css must be 12.5px');
+assert(ordersTableCss.includes('font-size:12.5px!important') || ordersTableCss.includes('font-size: 12.5px !important'), 'Cell font size in orders-table-simple.css must be 12.5px');
 assert(ordersDesignCss.includes('.order-place-main'), 'orders-design-v2.css must style place');
 assert(ordersDesignCss.includes('.order-detail-text'), 'orders-design-v2.css must style detail');
 
@@ -49,7 +49,7 @@ assert(relationalStore.includes('color:row.color'), 'relational-store.js must lo
 // 4. Antenna-to-Node 1-to-Many Linking
 console.log('4. Checking antenna-to-node linking and single-antenna enforcement...');
 assert(antenasJs.includes('fetchDataPage(\'nodes\', { limit: 1000 })'), 'antenas.js must fetch full nodes list for linking');
-assert(antenasJs.includes('otherAntenna.linkedNodeIds = otherAntenna.linkedNodeIds.filter'), 'antenas.js must unassign node from other antenna');
+assert(antenasJs.includes('otherAntenna.linkedNodeIds =') && antenasJs.includes('.filter(id => id !== nodeId)'), 'antenas.js must unassign node from other antenna');
 assert(antenasJs.includes('node.equipmentId = eq.id'), 'antenas.js must set equipmentId on node');
 assert(relationalStore.includes('DELETE FROM equipment_nodes WHERE node_id IN'), 'relational-store.js must enforce 1-to-many on database level');
 assert(relationalStore.includes('allSystemNodes = await loadNodes'), 'relational-store.js must provide available nodes with equipment');
@@ -58,7 +58,7 @@ assert(apiJs.includes('node.equipmentId === equipmentId'), 'api.js must check no
 // 5. Retaken Network Report Notifications
 console.log('5. Checking retaken notifications for previous assignee...');
 assert(ordenesJs.includes('broadcastNetworkOrderChange(order, \'retaken\', { prevAssigneeId, prevAssigneeName });'), 'ordenes.js must send previous assignee metadata on retake');
-assert(commonJs.includes('retomó la atención del reporte que tenías asignado'), 'common.js must notify previous assignee specifically');
+assert(commonJs.includes('retomó el caso que tenías asignado'), 'common.js must notify previous assignee specifically');
 assert(!commonJs.includes('⏳') && !commonJs.includes('⏰'), 'common.js reminder titles must not contain emojis');
 assert(!commonJs.includes('`Detalle concluido a conformidad${client ? \' (\' + client + \')\' : \'\'}.`'), 'common.js must not format (a) for client');
 
@@ -67,7 +67,7 @@ console.log('6. Checking admin dispatch switch between Support and Attention & C
 assert(ordenesJs.includes('applyRoleFormVisibility();') && ordenesJs.includes('switchAdminNetworkTarget(target)'), 'switchAdminNetworkTarget must call applyRoleFormVisibility');
 assert(!ordenesJs.includes('setupOrderModalFields();'), 'Must not call nonexistent setupOrderModalFields');
 assert(apiJs.includes("'ordenes.html': ['operations', 'people']"), 'api.js must load people part on ordenes.html');
-assert(relationalStore.includes('u.color,r.code AS role FROM users u'), 'relational-store.js must fetch user color for support and attention users');
+assert(relationalStore.includes("COALESCE(u.color,'') AS color") && relationalStore.includes('r.code AS role FROM users u'), 'relational-store.js must fetch user color for support and attention users');
 
 // Test getUserColor logic directly
 global.state = {

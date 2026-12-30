@@ -2,7 +2,7 @@ const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
 
-const js = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
+const js = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const css = fs.readFileSync('public/assets/css/orders-design-v2.css', 'utf8');
 
 // 1. Verify fixed bottom dock structure & CSS

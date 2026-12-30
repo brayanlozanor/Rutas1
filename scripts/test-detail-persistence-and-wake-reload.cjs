@@ -8,14 +8,12 @@ console.log('Testing detail persistence, wake reload and technician empty state 
 const commonJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'common.js');
 const apiJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'api.js');
 const planificarJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js');
-const tecnicoRutaJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'tecnico-ruta.js');
 const antenasJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'antenas.js');
 const nodosJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'nodos.js');
 
 const commonCode = fs.readFileSync(commonJsPath, 'utf8');
 const apiCode = fs.readFileSync(apiJsPath, 'utf8');
-const planificarCode = fs.readFileSync(planificarJsPath, 'utf8');
-const tecnicoRutaCode = fs.readFileSync(tecnicoRutaJsPath, 'utf8');
+const planificarCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(planificarJsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const antenasCode = fs.readFileSync(antenasJsPath, 'utf8');
 const nodosCode = fs.readFileSync(nodosJsPath, 'utf8');
 
@@ -85,11 +83,6 @@ console.log('✓ general plan and calendar date are preserved across page reload
 assert(planificarCode.includes('window._currentTechnicianCompletionDetail = detail;'), 'openTechnicianCompletionForm must save _currentTechnicianCompletionDetail');
 assert(planificarCode.includes('window._currentTechnicianCompletionDetail.id === technicianCompletionDetailId'), 'saveTechnicianCompletion must check _currentTechnicianCompletionDetail');
 console.log('✓ technician completion modal preserves detail object');
-
-// 12. Test tecnico-ruta.js fallback and wake listeners
-assert(tecnicoRutaCode.includes('getGlobalWorkOrdersCache'), 'tecnico-ruta.js must check getGlobalWorkOrdersCache in getStopDetailsForTech');
-assert(tecnicoRutaCode.includes('_techRouteWakeBound'), 'tecnico-ruta.js must bind wake listeners');
-console.log('✓ tecnico-ruta.js has cache fallback and wake listeners');
 
 console.log('\nAll detail persistence and wake reload tests passed successfully!');
 

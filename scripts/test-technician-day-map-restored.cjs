@@ -14,7 +14,7 @@ const dashCssPath = path.join(__dirname, '..', 'public', 'assets', 'css', 'techn
 const dashCss = fs.readFileSync(dashCssPath, 'utf8');
 
 const jsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js');
-const js = fs.readFileSync(jsPath, 'utf8');
+const js = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(jsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // 1. Verificación HTML
 console.log('1. Verificando estructura HTML de #tech-day-map-card...');

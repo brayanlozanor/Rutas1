@@ -3,7 +3,7 @@ const path = require('path');
 const assert = require('assert');
 
 const baseDir = path.join(__dirname, '..');
-const planificarJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planUiCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/plan-ui-v2.css'), 'utf8');
 const planificarHtml = fs.readFileSync(path.join(baseDir, 'public/planificar.html'), 'utf8');
 
@@ -86,24 +86,24 @@ assert.strictEqual(results.length, 6, 'Debe devolver estadísticas para los 6 no
 
 const covered = results.filter(r => r.isCovered80);
 console.log('Pueblos con >80% cubierto:', covered.map(c => `${c.townName} (${c.percentage}%, completados: ${c.completed}/${c.total})`));
-assert(covered.some(c => c.townName === 'Pueblo Alto'), 'Pueblo Alto (90%) debe estar cubierto');
-assert(covered.some(c => c.townName === 'Pueblo Perfecto'), 'Pueblo Perfecto (100%) debe estar cubierto');
-assert(!covered.some(c => c.townName === 'Pueblo Medio'), 'Pueblo Medio (50%) no debe estar en >80%');
-assert(!covered.some(c => c.townName === 'Pueblo Cero'), 'Pueblo Cero (0 total) no debe estar en >80% (requiere completados > 0)');
-assert(!covered.some(c => c.townName === 'Pueblo Engañoso'), 'Pueblo Engañoso no debe estar en >80%');
+assert(covered.some(c => c.townName === 'PUEBLO ALTO'), 'Pueblo Alto (90%) debe estar cubierto');
+assert(covered.some(c => c.townName === 'PUEBLO PERFECTO'), 'Pueblo Perfecto (100%) debe estar cubierto');
+assert(!covered.some(c => c.townName === 'PUEBLO MEDIO'), 'Pueblo Medio (50%) no debe estar en >80%');
+assert(!covered.some(c => c.townName === 'PUEBLO CERO'), 'Pueblo Cero (0 total) no debe estar en >80% (requiere completados > 0)');
+assert(!covered.some(c => c.townName === 'PUEBLO ENGAÑOSO'), 'Pueblo Engañoso no debe estar en >80%');
 
 const unattended = results.filter(r => r.isUnattended);
 console.log('Pueblos sin atención:', unattended.map(u => `${u.townName} (pendientes: ${u.pending}, completados: ${u.completed}, fecha: ${u.oldestPendingDate})`));
-assert(unattended.some(u => u.townName === 'Pueblo Sin Atencion'), 'Pueblo Sin Atencion debe estar en sin atención');
-assert(!unattended.some(u => u.townName === 'Pueblo Alto'), 'Pueblo Alto no es sin atención');
-assert(!unattended.some(u => u.townName === 'Pueblo Cero'), 'Pueblo Cero con 0 pendientes no debe estar en sin atención');
+assert(unattended.some(u => u.townName === 'PUEBLO SIN ATENCION'), 'Pueblo Sin Atencion debe estar en sin atención');
+assert(!unattended.some(u => u.townName === 'PUEBLO ALTO'), 'Pueblo Alto no es sin atención');
+assert(!unattended.some(u => u.townName === 'PUEBLO CERO'), 'Pueblo Cero con 0 pendientes no debe estar en sin atención');
 
 // Probar renderTownsCoverageSection
 const html = context.renderTownsCoverageSection();
 assert(html.includes('plan-towns-coverage-section'), 'Debe generar el contenedor plan-towns-coverage-section');
 assert(html.includes('Cobertura y Atención de Pueblos'), 'Debe contener el título');
-assert(html.includes('Pueblo Alto'), 'Debe contener Pueblo Alto');
-assert(html.includes('Pueblo Sin Atencion'), 'Debe contener Pueblo Sin Atencion');
+assert(html.includes('PUEBLO ALTO'), 'Debe contener PUEBLO ALTO');
+assert(html.includes('PUEBLO SIN ATENCION'), 'Debe contener PUEBLO SIN ATENCION');
 assert(html.includes('Hace 2 semanas'), 'Debe mostrar el tiempo en espera de Pueblo Sin Atencion');
 console.log('✓ renderTownsCoverageSection generó el HTML esperado correctamente.');
 

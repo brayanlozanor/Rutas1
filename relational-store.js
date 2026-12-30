@@ -7,7 +7,7 @@ const DAY_KEYS = ['lunes','martes','miercoles','jueves','viernes','sabado','domi
 const PASSWORD_SCHEME = 'pbkdf2_sha256';
 // Cloudflare Workers Web Crypto acepta como máximo 100,000 iteraciones PBKDF2.
 const PASSWORD_ITERATIONS = 100000;
-const D1_IN_CHUNK_SIZE = 50;
+const D1_IN_CHUNK_SIZE = 90;
 const INSTALLATION_CATEGORIES = Object.freeze([
   'instalacion',
   'nueva_instalacion',
@@ -15,13 +15,16 @@ const INSTALLATION_CATEGORIES = Object.freeze([
 ]);
 const PHYSICAL_STATS_EXCLUDED_CATEGORIES = Object.freeze([
   ...INSTALLATION_CATEGORIES,
+  'antena_inalambrica_proposito',
   'reubicacion_antena',
   'reubicacion',
   'resurtir_antena',
   'surtir_antena',
   'solicitud_respaldo',
-  'solicitud_de_respaldo'
+  'solicitud_de_respaldo',
+  'otro'
 ]);
+const NON_COUNTABLE_PHYSICAL_SQL = PHYSICAL_STATS_EXCLUDED_CATEGORIES.map(c => `'${c}'`).join(',');
 
 function chunkValues(values,size=D1_IN_CHUNK_SIZE) {
   const source=Array.isArray(values)?values:[];
@@ -70,7 +73,7 @@ function generatedId(prefix = 'id') {
 
 function workOrderFolio(order) {
   const isNetwork = order?.detail_kind === 'network' || /_red$|^red_/.test(String(order?.category || ''));
-  const prefix = isNetwork ? 'RED' : (order?.category === 'instalacion' ? 'NEW' : 'DET');
+  const prefix = isNetwork ? 'RED' : (order?.detail_kind === 'residential' && order?.category === 'instalacion_residencial' ? 'NEWR' : (order?.category === 'instalacion' ? 'NEW' : 'DET'));
   const source = text(order?.id || order?.created_at || 'detalle');
   let hash = 0;
   for (let index = 0; index < source.length; index += 1) hash = ((hash * 31) + source.charCodeAt(index)) >>> 0;
@@ -120,7 +123,7 @@ async function verifyPassword(password, encoded) {
   const parts = String(encoded || '').split('$');
   if (parts.length !== 4 || parts[0] !== PASSWORD_SCHEME) return false;
   const iterations = Number(parts[1]);
-  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 100000) return false;
+  if (!Number.isInteger(iterations) || iterations !== 100000) return false;
   try {
     const expected = base64UrlToBytes(parts[3]);
     const actual = await derivePassword(password, base64UrlToBytes(parts[2]), iterations);
@@ -275,7 +278,8 @@ async function syncWorkOrderColumns(env) {
     ['assigned_user_id', 'TEXT'],
     ['assigned_user_name', 'TEXT'],
     ['target_role', 'TEXT'],
-    ['origin_role', 'TEXT']
+    ['origin_role', 'TEXT'],
+    ['unresolvable', 'INTEGER NOT NULL DEFAULT 0']
   ];
   for (const [name, definition] of requiredColumns) {
     if (columns.has(name)) continue;
@@ -300,16 +304,19 @@ async function syncWorkOrderColumns(env) {
     }
   }
   try {
-    await run(env, 'CREATE INDEX IF NOT EXISTS idx_work_orders_detail_kind ON work_orders(detail_kind)');
-    await run(env, 'CREATE INDEX IF NOT EXISTS idx_work_orders_target_role ON work_orders(target_role)');
-    await run(env, 'CREATE INDEX IF NOT EXISTS idx_work_orders_origin_role ON work_orders(origin_role)');
-    await run(env, 'CREATE INDEX IF NOT EXISTS idx_work_orders_assigned_user ON work_orders(assigned_user_id)');
+    const unresKey = 'work_orders_unresolvable_backfill_v1';
+    const migratedUnres = await first(env, 'SELECT value_json FROM app_settings WHERE key=?', [unresKey]);
+    if (!migratedUnres) {
+      await run(env, `UPDATE work_orders SET unresolvable = 1 WHERE status = 'no_realizado' OR id IN (SELECT work_order_id FROM work_order_reports WHERE result IN ('no_realizable','no_realizado') OR COALESCE(raw_json,'') LIKE '%"unresolvable":true%' OR COALESCE(raw_json,'') LIKE '%"unresolvableConfirmed":true%' OR COALESCE(raw_json,'') LIKE '%"confirmedUnresolvable":true%')`);
+      await run(env, `INSERT INTO app_settings(key,value_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO NOTHING`, [unresKey, JSON.stringify({ completed: true }), new Date().toISOString()]);
+    }
   } catch (e) {
-    // Indexes may already exist
+    // Ignore if app_settings or work_order_reports is not ready yet
   }
 }
 
 async function syncUserColumns(env) {
+  if (env?.SKIP_RUNTIME_DDL === '1') return;
   try {
     const colInfo = await all(env, 'PRAGMA table_info(users)');
     if (!colInfo || colInfo.length === 0) return;
@@ -352,6 +359,11 @@ async function ensurePlansColumns(env) {
 
 async function ensurePerformanceIndices(env) {
   const stmts = [
+    'CREATE INDEX IF NOT EXISTS idx_work_orders_detail_kind ON work_orders(detail_kind)',
+    'CREATE INDEX IF NOT EXISTS idx_work_orders_target_role ON work_orders(target_role)',
+    'CREATE INDEX IF NOT EXISTS idx_work_orders_origin_role ON work_orders(origin_role)',
+    'CREATE INDEX IF NOT EXISTS idx_work_orders_assigned_user ON work_orders(assigned_user_id)',
+    'CREATE INDEX IF NOT EXISTS idx_work_orders_unresolvable ON work_orders(unresolvable)',
     'CREATE INDEX IF NOT EXISTS idx_audit_log_target_at ON audit_log(target_id, at DESC)',
     'CREATE INDEX IF NOT EXISTS idx_audit_log_at_id ON audit_log(at DESC, id DESC)',
     'CREATE INDEX IF NOT EXISTS idx_work_order_materials_order ON work_order_materials(work_order_id, id)',
@@ -397,9 +409,35 @@ async function ensurePerformanceIndices(env) {
   }
 }
 
-const RELATIONAL_SCHEMA_VERSION = 'v3.10-nodes-upper-20261125';
+const RELATIONAL_SCHEMA_VERSION = 'v4.0-clean-relational-20261229';
 const RELATIONAL_SCHEMA_KEY = 'relational_schema_version';
 let schemaEnsured = false;
+
+async function migrateLegacyPasswords(env) {
+  try {
+    const legacyRows = await all(
+      env,
+      `SELECT id, password_legacy FROM users
+       WHERE password_legacy IS NOT NULL AND trim(password_legacy) <> ''
+         AND (password_hash IS NULL OR trim(password_hash) = '')`
+    );
+    if (!legacyRows.length) return;
+    const now = new Date().toISOString();
+    const stmts = [];
+    for (const row of legacyRows) {
+      const plain = text(row.password_legacy).trim();
+      if (!plain) continue;
+      const hashed = await hashPassword(plain);
+      stmts.push(
+        env.DB.prepare('UPDATE users SET password_hash=?, password_legacy=NULL, updated_at=? WHERE id=?')
+          .bind(hashed, now, row.id)
+      );
+    }
+    if (stmts.length) await batchChunks(env, stmts, 40);
+  } catch (e) {
+    console.warn('[migrateLegacyPasswords]', e);
+  }
+}
 
 function upperTownText(value) {
   return value === undefined || value === null ? '' : String(value).trim().toLocaleUpperCase('es-MX');
@@ -439,7 +477,10 @@ export function isRelationalSchemaReady() {
 
 let equipmentColumnsEnsured = false;
 async function ensureEquipmentColumns(env) {
-  if (equipmentColumnsEnsured) return;
+  if (equipmentColumnsEnsured || env?.SKIP_RUNTIME_DDL === '1') {
+    if (env?.SKIP_RUNTIME_DDL === '1') equipmentColumnsEnsured = true;
+    return;
+  }
   let colInfo;
   try {
     colInfo = await all(env, 'PRAGMA table_info(equipment)');
@@ -474,22 +515,30 @@ async function ensureEquipmentColumns(env) {
   equipmentColumnsEnsured = true;
 }
 
-export async function ensureRelationalSchema(env) {
+export async function ensureRelationalSchema(env, { force = false } = {}) {
   // Nunca compartir una Promise de D1 entre peticiones concurrentes en Cloudflare Workers:
   // compartir I/O entre distintos requests provoca el error de runtime
   // "Cannot perform I/O on behalf of a different request".
-  if (schemaEnsured) return;
-  try {
-    const versionRow = await first(env, 'SELECT value_json FROM app_settings WHERE key=?', [RELATIONAL_SCHEMA_KEY]);
-    const stamped = parseJson(versionRow?.value_json, null);
-    if (stamped && stamped.version === RELATIONAL_SCHEMA_VERSION) {
-      schemaEnsured = true;
-      equipmentColumnsEnsured = true;
-      workOrderRelationRecoveryChecked = true;
-      return;
+  if (schemaEnsured && !force) return;
+  if (env?.SKIP_RUNTIME_DDL === '1' && !force) {
+    schemaEnsured = true;
+    equipmentColumnsEnsured = true;
+    workOrderRelationRecoveryChecked = true;
+    return;
+  }
+  if (!force) {
+    try {
+      const versionRow = await first(env, 'SELECT value_json FROM app_settings WHERE key=?', [RELATIONAL_SCHEMA_KEY]);
+      const stamped = parseJson(versionRow?.value_json, null);
+      if (stamped && stamped.version === RELATIONAL_SCHEMA_VERSION) {
+        schemaEnsured = true;
+        equipmentColumnsEnsured = true;
+        workOrderRelationRecoveryChecked = true;
+        return;
+      }
+    } catch (_) {
+      // app_settings aún no existe o necesita inicialización
     }
-  } catch (_) {
-    // app_settings aún no existe o necesita inicialización
   }
 
   try {
@@ -507,6 +556,40 @@ export async function ensureRelationalSchema(env) {
   await ensurePerformanceIndices(env).catch(e => console.warn('[ensureRelationalSchema] indices:', e));
   await ensureWorkOrderRelationRecovery(env).catch(e => console.warn('[ensureRelationalSchema] recovery:', e));
   await ensureNodesUppercase(env).catch(e => console.warn('[ensureRelationalSchema] nodes uppercase:', e));
+  await run(env, `CREATE TABLE IF NOT EXISTS user_notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    order_id TEXT,
+    title TEXT,
+    message TEXT,
+    notif_type TEXT,
+    read_at TEXT,
+    created_at TEXT NOT NULL
+  )`).catch(e => console.warn('[ensureRelationalSchema] user_notifications:', e));
+  await run(env, 'CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)').catch(() => {});
+  await run(env, `CREATE TABLE IF NOT EXISTS login_rate_limits (
+    rate_key TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    window_start INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  )`).catch(e => console.warn('[ensureRelationalSchema] login_rate_limits:', e));
+  await run(env, `CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    user_agent TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`).catch(e => console.warn('[ensureRelationalSchema] push_subscriptions:', e));
+  await run(env, 'CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)').catch(() => {});
+  await migrateLegacyPasswords(env);
+  await run(env, `CREATE TABLE IF NOT EXISTS residential_folios (number INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id TEXT NOT NULL UNIQUE)`);
+  await run(env, `INSERT INTO residential_folios(work_order_id)
+    SELECT w.id FROM work_orders w WHERE w.detail_kind='residential' AND w.category='instalacion_residencial'
+    AND NOT EXISTS (SELECT 1 FROM residential_folios f WHERE f.work_order_id=w.id)
+    ORDER BY w.created_at,w.id`);
   try {
     await run(
       env,
@@ -765,14 +848,16 @@ async function loadEquipment(env, ctx, page = null) {
   const north=nullableNumber(page?.north),south=nullableNumber(page?.south),east=nullableNumber(page?.east),west=nullableNumber(page?.west);
   if(north!==null&&south!==null&&east!==null&&west!==null){clauses.push('e.lat BETWEEN ? AND ? AND e.lng BETWEEN ? AND ?');binds.push(south,north,west,east);}
   const priority=nullableText(page?.priority);
-  if (priority&&priority!=='all') {
+  if (priority === 'fuera_region') {
+    clauses.push('(e.lat IS NULL OR e.lng IS NULL OR e.lat < 14 OR e.lat > 33 OR e.lng < -118 OR e.lng > -86)');
+  } else if (priority&&priority!=='all') {
     const priorityCase="CASE WHEN COALESCE(p.very_high,0)>0 OR COALESCE(p.high_count,0)>=3 THEN 'critico' WHEN COALESCE(p.high_count,0)>0 OR COALESCE(p.medium_count,0)>=2 OR COALESCE(p.low_count,0)>=4 THEN 'atencion' WHEN COALESCE(p.medium_count,0)>0 OR COALESCE(p.low_count,0)>0 THEN 'pendiente' ELSE 'despejado' END";
     clauses.push(`${priorityCase}=?`); binds.push(priority);
   }
   const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
   const pagination = !requestedId && limit ? ' LIMIT ? OFFSET ?' : '';
   if (pagination) binds.push(limit,offset);
-  const priorityJoin=" LEFT JOIN (SELECT equipment_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND node_id IS NULL GROUP BY equipment_id) p ON p.equipment_id=e.id";
+  const priorityJoin=` LEFT JOIN (SELECT equipment_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND node_id IS NULL AND COALESCE(detail_kind,'physical') <> 'network' AND lower(COALESCE(category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY equipment_id) p ON p.equipment_id=e.id`;
   const rows = await all(env, `SELECT e.*, z.code AS zone_code FROM equipment e LEFT JOIN zones z ON z.id=e.zone_id${priorityJoin}${where} ORDER BY e.rowid${pagination}`, binds);
   if (!rows.length) return [];
   if (!ctx.audit) ctx.audit = await getLatestAuditMap(env, rows.map(row => row.id));
@@ -858,14 +943,16 @@ async function loadNodes(env, ctx, page = null) {
   const north=nullableNumber(page?.north),south=nullableNumber(page?.south),east=nullableNumber(page?.east),west=nullableNumber(page?.west);
   if(north!==null&&south!==null&&east!==null&&west!==null){clauses.push('n.lat BETWEEN ? AND ? AND n.lng BETWEEN ? AND ?');binds.push(south,north,west,east);}
   const priority=nullableText(page?.priority);
-  if (priority&&priority!=='all') {
+  if (priority === 'fuera_region') {
+    clauses.push('(n.lat IS NULL OR n.lng IS NULL OR n.lat < 14 OR n.lat > 33 OR n.lng < -118 OR n.lng > -86)');
+  } else if (priority&&priority!=='all') {
     const priorityCase="CASE WHEN COALESCE(p.very_high,0)>0 OR COALESCE(p.high_count,0)>=3 THEN 'critico' WHEN COALESCE(p.high_count,0)>0 OR COALESCE(p.medium_count,0)>=2 OR COALESCE(p.low_count,0)>=4 THEN 'atencion' WHEN COALESCE(p.medium_count,0)>0 OR COALESCE(p.low_count,0)>0 THEN 'pendiente' ELSE 'despejado' END";
     clauses.push(`${priorityCase}=?`); binds.push(priority);
   }
   const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
   const pagination = !requestedId && limit ? ' LIMIT ? OFFSET ?' : '';
   if (pagination) binds.push(limit,offset);
-  const priorityJoin=" LEFT JOIN (SELECT node_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND node_id IS NOT NULL GROUP BY node_id) p ON p.node_id=n.id";
+  const priorityJoin=` LEFT JOIN (SELECT node_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND node_id IS NOT NULL AND COALESCE(detail_kind,'physical') <> 'network' AND lower(COALESCE(category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY node_id) p ON p.node_id=n.id`;
   const rows = await all(env, `SELECT n.*, z.code AS zone_code FROM nodes n LEFT JOIN zones z ON z.id=n.zone_id${priorityJoin}${where} ORDER BY n.rowid${pagination}`, binds);
   if (!ctx.audit) ctx.audit = await getLatestAuditMap(env, rows.map(row => row.id));
   return rows.map(row => {
@@ -902,7 +989,7 @@ async function loadPlanningMapCatalog(env) {
           COUNT(*) AS detail_total,
           SUM(CASE WHEN COALESCE(w.status,'pendiente') IN ('completada','no_realizado','done') THEN 1 ELSE 0 END) AS detail_resolved
         FROM work_orders w LEFT JOIN (SELECT DISTINCT work_order_id FROM plan_stop_orders) planned ON planned.work_order_id=w.id
-        WHERE w.deleted_at IS NULL AND w.node_id IS NULL AND COALESCE(w.detail_kind,'physical') <> 'network' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' GROUP BY w.equipment_id
+        WHERE w.deleted_at IS NULL AND w.node_id IS NULL AND COALESCE(w.detail_kind,'physical') <> 'network' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' AND lower(COALESCE(w.category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY w.equipment_id
       ) p ON p.entity_id=e.id
       WHERE e.deleted_at IS NULL AND e.lat IS NOT NULL AND e.lng IS NOT NULL ORDER BY e.rowid`),
     all(env,`SELECT n.id,n.node_code,n.town,n.lat,n.lng,n.status,n.notes,z.code AS zone,
@@ -927,7 +1014,7 @@ async function loadPlanningMapCatalog(env) {
           MAX(CASE WHEN COALESCE(w.status,'pendiente') IN ('completada','no_realizado','done') THEN COALESCE(w.updated_at, w.created_at) ELSE NULL END) AS latest_resolved_at,
           SUM(CASE WHEN COALESCE(w.status,'pendiente') NOT IN ('completada','no_realizado','done') THEN 1 ELSE 0 END) AS unattended_count
         FROM work_orders w LEFT JOIN (SELECT DISTINCT work_order_id FROM plan_stop_orders) planned ON planned.work_order_id=w.id
-        WHERE w.deleted_at IS NULL AND w.node_id IS NOT NULL AND COALESCE(w.detail_kind,'physical') <> 'network' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' GROUP BY w.node_id
+        WHERE w.deleted_at IS NULL AND w.node_id IS NOT NULL AND COALESCE(w.detail_kind,'physical') <> 'network' AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%' AND lower(COALESCE(w.category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL}) GROUP BY w.node_id
       ) p ON p.entity_id=n.id
       WHERE n.deleted_at IS NULL AND n.lat IS NOT NULL AND n.lng IS NOT NULL ORDER BY n.rowid`),
     all(env,`SELECT en.equipment_id,en.node_id FROM equipment_nodes en JOIN equipment e ON e.id=en.equipment_id JOIN nodes n ON n.id=en.node_id WHERE e.deleted_at IS NULL AND n.deleted_at IS NULL ORDER BY en.equipment_id,en.position,en.node_id`)
@@ -981,19 +1068,24 @@ async function loadReportsAndEvidence(env, workOrderIds = null) {
     evidenceBy.set(ev.work_order_id, list);
   }
   const map = new Map();
-  for (const row of reports) {
-    const report = parseJson(row.raw_json, {}) || {};
-    report.result = row.result || report.result || '';
-    report.solution = row.solution || report.solution || '';
-    report.materialUsed = row.material_used || report.materialUsed || '';
-    report.reason = row.reason || report.reason || '';
-    report.completedBy = row.completed_by || report.completedBy || '';
-    report.completedByName = row.completed_by_name_legacy || report.completedByName || '';
-    report.completedAt = row.completed_at || report.completedAt || '';
-    const photos = evidenceBy.get(row.work_order_id) || [];
+  const reportsByOrder = new Map(reports.map(row => [row.work_order_id, row]));
+  const allOrderIds = new Set([...reportsByOrder.keys(), ...evidenceBy.keys()]);
+  for (const workOrderId of allOrderIds) {
+    const row = reportsByOrder.get(workOrderId);
+    const report = row ? (parseJson(row.raw_json, {}) || {}) : {};
+    if (row) {
+      report.result = row.result || report.result || '';
+      report.solution = row.solution || report.solution || '';
+      report.materialUsed = row.material_used || report.materialUsed || '';
+      report.reason = row.reason || report.reason || '';
+      report.completedBy = row.completed_by || report.completedBy || '';
+      report.completedByName = row.completed_by_name_legacy || report.completedByName || '';
+      report.completedAt = row.completed_at || report.completedAt || '';
+    }
+    const photos = evidenceBy.get(workOrderId) || [];
     report.evidencePhoto = photos[0] || '';
     report.evidencePhotos = photos;
-    map.set(row.work_order_id, report);
+    map.set(workOrderId, report);
   }
   return map;
 }
@@ -1018,9 +1110,11 @@ function entitySummaryQuery(part,page={}) {
   if(zone&&zone!=='all'){clauses.push('z.code=?');binds.push(zone);}
   const priorityCase="CASE WHEN COALESCE(p.very_high,0)>0 OR COALESCE(p.high_count,0)>=3 THEN 'critico' WHEN COALESCE(p.high_count,0)>0 OR COALESCE(p.medium_count,0)>=2 OR COALESCE(p.low_count,0)>=4 THEN 'atencion' WHEN COALESCE(p.medium_count,0)>0 OR COALESCE(p.low_count,0)>0 THEN 'pendiente' ELSE 'despejado' END";
   const priority=nullableText(page?.priority);
-  if(priority&&priority!=='all'){clauses.push(`${priorityCase}=?`);binds.push(priority);}
-  const join=` LEFT JOIN zones z ON z.id=${alias}.zone_id LEFT JOIN (SELECT ${idColumn} entity_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done')${ownOrders} GROUP BY ${idColumn}) p ON p.entity_id=${alias}.id`;
-  return {sql:`SELECT ${priorityCase} priority_key FROM ${table}${join} WHERE ${clauses.join(' AND ')}`,binds};
+  if (priority === 'fuera_region') {
+    clauses.push(`(${alias}.lat IS NULL OR ${alias}.lng IS NULL OR ${alias}.lat < 14 OR ${alias}.lat > 33 OR ${alias}.lng < -118 OR ${alias}.lng > -86)`);
+  } else if(priority&&priority!=='all'){clauses.push(`${priorityCase}=?`);binds.push(priority);}
+  const join=` LEFT JOIN zones z ON z.id=${alias}.zone_id LEFT JOIN (SELECT ${idColumn} entity_id,SUM(CASE WHEN priority='muy_alta' THEN 1 ELSE 0 END) very_high,SUM(CASE WHEN priority='alta' THEN 1 ELSE 0 END) high_count,SUM(CASE WHEN priority='media' THEN 1 ELSE 0 END) medium_count,SUM(CASE WHEN priority='baja' THEN 1 ELSE 0 END) low_count FROM work_orders WHERE deleted_at IS NULL AND COALESCE(status,'pendiente') NOT IN ('completada','done') AND COALESCE(detail_kind,'physical') <> 'network' AND lower(COALESCE(category,'')) NOT IN (${NON_COUNTABLE_PHYSICAL_SQL})${ownOrders} GROUP BY ${idColumn}) p ON p.entity_id=${alias}.id`;
+  return {sql:`SELECT ${priorityCase} priority_key, CASE WHEN ${alias}.lat IS NULL OR ${alias}.lng IS NULL OR ${alias}.lat < 14 OR ${alias}.lat > 33 OR ${alias}.lng < -118 OR ${alias}.lng > -86 THEN 1 ELSE 0 END AS is_out_of_region FROM ${table}${join} WHERE ${clauses.join(' AND ')}`,binds};
 }
 
 function workOrderQuery(page = {}) {
@@ -1056,21 +1150,49 @@ function workOrderQuery(page = {}) {
     binds.push(like,like,like,like,like,like,like,like,like);
     binds.push(...folioIds);
   }
+  const unresolvableSql = "(w.unresolvable = 1 OR w.status = 'no_realizado' OR (w.status IN ('completada','concluido','done') AND EXISTS (SELECT 1 FROM work_order_reports r WHERE r.work_order_id = w.id AND (r.result IN ('no_realizable','no_realizado') OR COALESCE(r.raw_json,'') LIKE '%\"unresolvable\":true%' OR COALESCE(r.raw_json,'') LIKE '%\"unresolvableConfirmed\":true%' OR COALESCE(r.raw_json,'') LIKE '%\"confirmedUnresolvable\":true%'))))";
   const filterColumns = {status:'w.status',type:'w.visit_type',zone:'z.code',priority:'w.priority',category:'w.category',creator:'w.created_by'};
   for (const [key,column] of Object.entries(filterColumns)) {
     let values = csvValues(page?.[key]);
     if (!values.length) continue;
     if (key === 'status') {
-      const expanded = new Set(values);
-      if (expanded.has('resuelto_soporte')) {
-        expanded.add('por_confirmar');
-        expanded.add('resuelto');
+      const normalized = new Set(values.map(v => String(v || '').trim().toLowerCase()));
+      const statusClauses = [];
+      if (normalized.has('no_realizable') || normalized.has('no_realizado')) {
+        statusClauses.push(unresolvableSql);
+        normalized.delete('no_realizable');
+        normalized.delete('no_realizado');
       }
-      if (expanded.has('completada')) {
-        expanded.add('concluido');
-        expanded.add('done');
+      if (normalized.has('completada') || normalized.has('concluido') || normalized.has('done')) {
+        statusClauses.push(`(w.status IN ('completada','concluido','done') AND NOT ${unresolvableSql})`);
+        normalized.delete('completada');
+        normalized.delete('concluido');
+        normalized.delete('done');
       }
-      values = [...expanded];
+      if (normalized.has('resuelto_soporte')) {
+        normalized.add('por_confirmar');
+        normalized.add('resuelto');
+      }
+      const remaining = [...normalized];
+      if (remaining.length) {
+        statusClauses.push(`w.status IN (${remaining.map(() => '?').join(',')})`);
+        binds.push(...remaining);
+      }
+      if (statusClauses.length) {
+        clauses.push(`(${statusClauses.join(' OR ')})`);
+      }
+      continue;
+    }
+    if (key === 'type' && values.includes('instalacion_otro')) {
+      const normalTypes = values.filter(v => v !== 'instalacion_otro');
+      const otherCond = "(COALESCE(w.visit_type,'') NOT IN ('instalacion_1500','instalacion_2500') OR EXISTS (SELECT 1 FROM work_order_reports r WHERE r.work_order_id = w.id AND COALESCE(r.raw_json,'') LIKE '%\"installationCost\":%' AND COALESCE(r.raw_json,'') NOT LIKE '%\"installationCost\":\"1500\"%' AND COALESCE(r.raw_json,'') NOT LIKE '%\"installationCost\":\"2500\"%' AND COALESCE(r.raw_json,'') NOT LIKE '%\"installationCost\":\"\"%'))";
+      if (normalTypes.length) {
+        clauses.push(`(${column} IN (${normalTypes.map(() => '?').join(',')}) OR ${otherCond})`);
+        binds.push(...normalTypes);
+      } else {
+        clauses.push(otherCond);
+      }
+      continue;
     }
     clauses.push(`${column} IN (${values.map(() => '?').join(',')})`);
     binds.push(...values);
@@ -1138,7 +1260,19 @@ function workOrderQuery(page = {}) {
   if(detailKind === 'network'){
     clauses.push("w.detail_kind = 'network'");
   } else if (detailKind === 'physical') {
-    clauses.push("(w.detail_kind = 'physical' OR w.detail_kind IS NULL)");
+    clauses.push("(w.detail_kind = 'physical' OR w.detail_kind IS NULL OR w.detail_kind = '') AND lower(COALESCE(w.category,'')) NOT LIKE '%_red' AND lower(COALESCE(w.category,'')) NOT LIKE 'red_%'");
+  } else if (detailKind === 'residential') {
+    if (page?.residentialView === 'details') {
+      clauses.push("((COALESCE(w.detail_kind,'physical') = 'residential' AND COALESCE(w.category,'') <> 'instalacion_residencial') OR (w.detail_kind = 'network' AND lower(COALESCE(w.category,'')) = 'detalle_modem_red'))");
+    } else if (['new', 'installed'].includes(page?.residentialView)) {
+      clauses.push("COALESCE(w.detail_kind,'physical') = 'residential'");
+      clauses.push("w.category = 'instalacion_residencial'");
+      clauses.push(page.residentialView === 'installed'
+        ? "w.status = 'completada'"
+        : "COALESCE(w.status,'pendiente') <> 'completada'");
+    } else {
+      clauses.push("COALESCE(w.detail_kind,'physical') = 'residential'");
+    }
   } else if (detailKind) {
     clauses.push("COALESCE(w.detail_kind,'physical')=?");
     binds.push(detailKind);
@@ -1153,6 +1287,32 @@ function workOrderQuery(page = {}) {
   if(from){clauses.push('(w.created_at>=? OR w.completed_at>=? OR (w.detail_kind=\'network\' AND w.status=\'resuelto_soporte\' AND w.updated_at>=?))');binds.push(from,from,from);}
   if(to){clauses.push('(w.created_at<? OR w.completed_at<? OR (w.detail_kind=\'network\' AND w.status=\'resuelto_soporte\' AND w.updated_at<?))');binds.push(to,to,to);}
   const sort = text(page?.sort);
+  const date = "COALESCE(NULLIF(w.created_at,''),NULLIF(w.updated_at,''),'1970-01-01T00:00:00.000Z')";
+  const zoneSortExpr = "lower(COALESCE(NULLIF((SELECT code FROM zones WHERE id=w.zone_id),''),''))";
+  const townSortExpr = "lower(COALESCE(NULLIF(w.town_legacy,''),NULLIF(w.node_name_legacy,''),w.node_code_legacy,''))";
+  const clientSortExpr = "lower(COALESCE(w.client_name,''))";
+  if (detailKind === 'physical') {
+    const priority = "CASE lower(COALESCE(NULLIF(w.priority,''),'media')) WHEN 'muy_alta' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 ELSE 3 END";
+    const antenna = "CASE WHEN w.node_id IS NULL AND (w.equipment_id IS NOT NULL OR NULLIF(w.equipment_name_legacy,'') IS NOT NULL) THEN 0 ELSE 1 END";
+    const place = "lower(COALESCE(NULLIF((SELECT name FROM equipment WHERE id=w.equipment_id),''),NULLIF(w.equipment_name_legacy,''),NULLIF(w.node_name_legacy,''),w.town_legacy,''))";
+    const group = "COALESCE(NULLIF(w.equipment_id,''),NULLIF(w.node_id,''),'')";
+    const tieBreak = `${priority}, ${antenna}, ${place}, ${group}, ${date} DESC, w.id ASC`;
+    const physStatusExpr = "CASE WHEN w.status IN ('completada','concluido','done') THEN 5 WHEN w.status IN ('resuelto_soporte','no_realizado','revisado') THEN 3 WHEN w.status='devuelto_soporte' THEN 1 ELSE 2 END";
+    const orderBy = sort === 'newest' ? `${date} DESC, ${tieBreak}`
+      : sort === 'oldest' ? `${date} ASC, ${tieBreak}`
+      : sort === 'priority_desc' ? `${priority} ASC, ${date} DESC, w.id ASC`
+      : sort === 'priority_asc' ? `${priority} DESC, ${date} DESC, w.id ASC`
+      : (sort === 'zone' || sort === 'zone_asc') ? `${zoneSortExpr} ASC, ${tieBreak}`
+      : sort === 'zone_desc' ? `${zoneSortExpr} DESC, ${tieBreak}`
+      : sort === 'town' ? `${townSortExpr} ASC, ${tieBreak}`
+      : sort === 'town_desc' ? `${townSortExpr} DESC, ${tieBreak}`
+      : sort === 'client' ? `${clientSortExpr} ASC, ${tieBreak}`
+      : sort === 'client_desc' ? `${clientSortExpr} DESC, ${tieBreak}`
+      : sort === 'status' ? `${physStatusExpr} ASC, ${tieBreak}`
+      : sort === 'status_desc' ? `${physStatusExpr} DESC, ${tieBreak}`
+      : tieBreak;
+    return { where: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '', binds, orderBy };
+  }
   const statusRank = `CASE
     WHEN w.status IN ('resuelto_soporte', 'no_realizado') THEN 0
     WHEN COALESCE(w.status,'pendiente') IN ('pendiente','devuelto_soporte') THEN 1
@@ -1173,13 +1333,19 @@ function workOrderQuery(page = {}) {
   END`;
   const resentFirst = "CASE WHEN w.status='pendiente' AND w.last_resent_at IS NOT NULL THEN 0 ELSE 1 END, w.last_resent_at DESC";
   const priorityRank = "CASE COALESCE(w.priority,'media') WHEN 'muy_alta' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 ELSE 3 END";
-  const selectedOrder = sort === 'status' ? `${detailedStatusRank} ASC, ${priorityRank}, COALESCE(w.completed_at, w.updated_at, w.created_at) DESC, w.rowid DESC`
-    : sort === 'newest' ? 'COALESCE(w.completed_at, w.created_at) DESC, w.rowid DESC'
-    : sort === 'oldest' ? 'COALESCE(w.completed_at, w.created_at) ASC, w.rowid ASC'
-    : sort === 'town' ? "lower(COALESCE(w.town_legacy,w.node_name_legacy,w.node_code_legacy,'')) ASC, w.rowid ASC"
-    : sort === 'client' ? "lower(COALESCE(w.client_name,'')) ASC, w.rowid ASC"
-    : `${priorityRank}, COALESCE(w.completed_at, w.created_at) DESC, w.rowid DESC`;
-  const orderBy = `${statusRank} ASC, ${resentFirst}, ${selectedOrder}`;
+  const orderBy = sort === 'newest' ? `${statusRank} ASC, ${date} DESC, w.rowid DESC`
+    : sort === 'oldest' ? `${statusRank} ASC, ${date} ASC, w.rowid ASC`
+    : sort === 'priority_desc' ? `${statusRank} ASC, ${priorityRank} ASC, ${date} DESC, w.rowid DESC`
+    : sort === 'priority_asc' ? `${statusRank} ASC, ${priorityRank} DESC, ${date} DESC, w.rowid DESC`
+    : sort === 'status' ? `${statusRank} ASC, ${detailedStatusRank} ASC, ${priorityRank} ASC, ${date} DESC, w.rowid DESC`
+    : sort === 'status_desc' ? `${statusRank} DESC, ${detailedStatusRank} DESC, ${priorityRank} ASC, ${date} DESC, w.rowid DESC`
+    : (sort === 'zone' || sort === 'zone_asc') ? `${statusRank} ASC, ${zoneSortExpr} ASC, ${priorityRank} ASC, ${date} DESC, w.rowid DESC`
+    : sort === 'zone_desc' ? `${statusRank} ASC, ${zoneSortExpr} DESC, ${priorityRank} ASC, ${date} DESC, w.rowid DESC`
+    : sort === 'town' ? `${statusRank} ASC, ${townSortExpr} ASC, ${date} DESC, w.rowid ASC`
+    : sort === 'town_desc' ? `${statusRank} ASC, ${townSortExpr} DESC, ${date} DESC, w.rowid DESC`
+    : sort === 'client' ? `${statusRank} ASC, ${clientSortExpr} ASC, ${date} DESC, w.rowid ASC`
+    : sort === 'client_desc' ? `${statusRank} ASC, ${clientSortExpr} DESC, ${date} DESC, w.rowid DESC`
+    : `${statusRank} ASC, ${resentFirst}, ${priorityRank}, COALESCE(w.completed_at, w.created_at) DESC, w.rowid DESC`;
   return {where:clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '',binds,orderBy};
 }
 
@@ -1187,15 +1353,22 @@ async function resolveExactWorkOrderFolioSearch(env,page) {
   if(!page||page._workOrderFolioResolved)return;
   page._workOrderFolioResolved=true;
   const requested=text(page.q || page.id).trim().toUpperCase();
-  const prefixed=/^(DET|NEW|RED)-\d{6}$/.test(requested);
+  if (/^NEWR-\d{3,}$/.test(requested)) {
+    const match = await first(env, 'SELECT work_order_id FROM residential_folios WHERE number=?', [Number(requested.slice(5))]);
+    page._workOrderFolioIds = match ? [match.work_order_id] : [];
+    return;
+  }
+  const prefixed=/^(DET|NEW|NEWR|RED)-\d{6}$/.test(requested);
   const numberOnly=/^\d{6}$/.test(requested);
   if(!prefixed&&!numberOnly)return;
-  const detailKind=page.detailKind==='network'?'network':page.detailKind==='physical'?'physical':'';
+  const detailKind=['network','physical','residential'].includes(page?.detailKind)?page.detailKind:'';
   const rows=detailKind === 'network'
-    ? await all(env,"SELECT id,category FROM work_orders WHERE deleted_at IS NULL AND detail_kind='network'")
+    ? await all(env,"SELECT id,category,detail_kind FROM work_orders WHERE deleted_at IS NULL AND detail_kind='network'")
     : detailKind === 'physical'
-    ? await all(env,"SELECT id,category FROM work_orders WHERE deleted_at IS NULL AND (detail_kind='physical' OR detail_kind IS NULL)")
-    : await all(env,'SELECT id,category FROM work_orders WHERE deleted_at IS NULL');
+    ? await all(env,"SELECT id,category,detail_kind FROM work_orders WHERE deleted_at IS NULL AND (detail_kind='physical' OR detail_kind IS NULL)")
+    : detailKind === 'residential'
+    ? await all(env,"SELECT id,category,detail_kind FROM work_orders WHERE deleted_at IS NULL AND (detail_kind='residential' OR (detail_kind='network' AND lower(COALESCE(category,''))='detalle_modem_red'))")
+    : await all(env,'SELECT id,category,detail_kind FROM work_orders WHERE deleted_at IS NULL');
   page._workOrderFolioIds=rows.filter(row=>{
     const folio=workOrderFolio(row);
     return prefixed ? folio===requested : folio.endsWith(`-${requested}`);
@@ -1205,7 +1378,9 @@ async function resolveExactWorkOrderFolioSearch(env,page) {
 async function loadWorkOrders(env, ctx, page = null) {
   await resolveExactWorkOrderFolioSearch(env,page);
   const requestedId = nullableText(page?.id);
-  const maxLimit = page?.adminStats === '1' ? 2000 : 100;
+  const isBgPoll = page?.bgPoll === '1';
+  const isDashboardLite = page?.dashboardLite === '1';
+  const maxLimit = (page?.adminStats === '1' || isDashboardLite) ? 2000 : (page?.showAll === '1' ? 5000 : 100);
   const limit = page ? Math.max(1, Math.min(maxLimit, Number(page.limit) || 75)) : null;
   const offset = page ? Math.max(0, Number(page.offset) || 0) : 0;
   const query = workOrderQuery(page);
@@ -1216,17 +1391,55 @@ async function loadWorkOrders(env, ctx, page = null) {
   const rows = await all(env, `SELECT w.*,z.code AS zone_code,e.name AS linked_equipment_name FROM work_orders w LEFT JOIN zones z ON z.id=w.zone_id LEFT JOIN equipment e ON e.id=w.equipment_id${query.where}${orderClause}${pagination}`, binds);
   const ids = rows.map(row => row.id);
   if (!ids.length) return [];
+  const residentialFolioRows = rows.some(row => row.detail_kind === 'residential' && row.category === 'instalacion_residencial')
+    ? (await Promise.all(chunkValues(ids).map(chunk => all(env, `SELECT work_order_id,number FROM residential_folios WHERE work_order_id IN (${chunk.map(() => '?').join(',')})`, chunk)))).flat() : [];
+  const residentialFolios = new Map(residentialFolioRows.map(row => [row.work_order_id, row.number]));
   const isAdminStats = page?.adminStats === '1';
-  const needMaterials = !isAdminStats && page?.detailKind !== 'network';
+  const skipHeavy = isAdminStats || isBgPoll || isDashboardLite;
+  const needMaterials = !skipHeavy && page?.detailKind !== 'network';
+  const loadLiteReports = async () => {
+    const chunks = await Promise.all(chunkValues(ids).map(idsChunk => {
+      const placeholders = idsChunk.map(() => '?').join(',');
+      return all(
+        env,
+        `SELECT work_order_id,result,completed_at,completed_by,completed_by_name_legacy,json_extract(raw_json, '$.residentialInstallation') AS residential_installation_json FROM work_order_reports WHERE work_order_id IN (${placeholders})`,
+        idsChunk
+      );
+    }));
+    const map = new Map();
+    for (const r of chunks.flat()) {
+      const liteReport = {
+        result: r.result || '',
+        completedAt: r.completed_at || '',
+        completedBy: r.completed_by || '',
+        completedById: r.completed_by || '',
+        completedByName: r.completed_by_name_legacy || ''
+      };
+      if (r.residential_installation_json) {
+        const parsedRes = parseJson(r.residential_installation_json, null);
+        if (parsedRes && typeof parsedRes === 'object') {
+          const cleanRes = {};
+          for (const [k, v] of Object.entries(parsedRes)) {
+            if (typeof v === 'string' && v.startsWith('data:image/')) continue;
+            if (/photo|image/i.test(k) && Array.isArray(v)) continue;
+            cleanRes[k] = v;
+          }
+          liteReport.residentialInstallation = cleanRes;
+        }
+      }
+      map.set(r.work_order_id, liteReport);
+    }
+    return map;
+  };
   const [auditMap, materialChunks, reports] = await Promise.all([
-    ctx.audit ? Promise.resolve(ctx.audit) : (isAdminStats ? Promise.resolve(new Map()) : getLatestAuditMap(env, ids)),
+    ctx.audit ? Promise.resolve(ctx.audit) : (skipHeavy ? Promise.resolve(new Map()) : getLatestAuditMap(env, ids)),
     needMaterials
       ? Promise.all(chunkValues(ids).map(idsChunk => {
           const placeholders = idsChunk.map(() => '?').join(',');
           return all(env, `SELECT * FROM work_order_materials WHERE work_order_id IN (${placeholders}) ORDER BY work_order_id,id`, idsChunk);
         }))
       : Promise.resolve([]),
-    isAdminStats ? Promise.resolve(new Map()) : loadReportsAndEvidence(env, ids)
+    isDashboardLite ? loadLiteReports().catch(() => new Map()) : ((isAdminStats || isBgPoll) ? Promise.resolve(new Map()) : loadReportsAndEvidence(env, ids))
   ]);
   if (!ctx.audit) ctx.audit = auditMap;
   const materials = materialChunks.flat();
@@ -1242,7 +1455,9 @@ async function loadWorkOrders(env, ctx, page = null) {
     const out = {
       id:row.id, title:row.title, category:row.category||'', detailKind:row.detail_kind||'physical', priority:row.priority||'', visitType:row.visit_type||'', region:row.zone_code||'', status:isInstallation?'completada':row.status||'', createdAt:row.created_at||'', followUps:parseJson(row.follow_ups_json,[])||[]
     };
+    if (row.unresolvable) out.unresolvable = true;
     out.equipmentId = row.equipment_id || '';
+    if (residentialFolios.has(row.id)) out.folio = `NEWR-${String(residentialFolios.get(row.id)).padStart(3, '0')}`;
     out.nodeId = row.node_id || '';
     out.equipmentName = row.linked_equipment_name || row.equipment_name_legacy || '';
     out.nodeCode = row.node_code_legacy || '';
@@ -1301,6 +1516,7 @@ async function loadWorkOrders(env, ctx, page = null) {
     addActorFields(out,'deletedBy',ctx.users.get(row.deleted_by));
     addLastAction(out,ctx.audit.get(row.id));
     if (reports.has(row.id)) out.technicianReport = reports.get(row.id);
+    if (out.folio && out.technicianReport?.residentialInstallation) out.technicianReport.residentialInstallation.number = out.folio;
     return out;
   });
 }
@@ -1339,6 +1555,17 @@ function userQuery(page={}) {
   if (query) { const like=`%${query}%`; clauses.push("(lower(u.name) LIKE ? OR lower(u.username) LIKE ? OR lower(COALESCE(u.phone,'')) LIKE ?)"); binds.push(like,like,like); }
   const role=nullableText(page?.role);
   if (role && role!=='all') { clauses.push('r.code=?'); binds.push(role); }
+  const status=nullableText(page?.status)?.toLowerCase();
+  if (status==='activo') {
+    clauses.push("COALESCE(u.active,1)<>0 AND COALESCE(NULLIF(lower(u.status),''),'activo')='activo'");
+  } else if (status==='inactivo') {
+    clauses.push("(COALESCE(u.active,1)=0 OR lower(COALESCE(u.status,''))='inactivo')");
+  }
+  const zone=nullableText(page?.zone)?.toLowerCase();
+  if (zone && zone!=='all') {
+    clauses.push('EXISTS (SELECT 1 FROM user_zones uz JOIN zones z ON z.id=uz.zone_id WHERE uz.user_id=u.id AND lower(z.code)=?)');
+    binds.push(zone);
+  }
   return {where:clauses.length?` WHERE ${clauses.join(' AND ')}`:'',binds};
 }
 
@@ -1621,7 +1848,7 @@ async function loadAudit(env, page = null) {
   const orders = [];
   for (const idsChunk of chunkValues(orderIds)) {
     const placeholders = idsChunk.map(() => '?').join(',');
-    orders.push(...await all(env, `SELECT id,category FROM work_orders WHERE id IN (${placeholders})`, idsChunk));
+    orders.push(...await all(env, `SELECT id,category,detail_kind FROM work_orders WHERE id IN (${placeholders})`, idsChunk));
   }
   const ordersById = new Map(orders.map(order => [order.id,order]));
   return rows.map(row => {
@@ -1808,12 +2035,18 @@ export async function loadStatePart(env, part, page = {}) {
     const [equipment,nodes,orders] = await Promise.all([
       loadEquipment(env,ctx,{scoped:'1'}),
       loadNodes(env,ctx,{scoped:'1'}),
-      all(env,`SELECT w.id,w.equipment_id,w.node_id,w.node_code_legacy,w.status,w.priority,w.category,
+      all(env,`SELECT w.id,w.equipment_id,w.node_id,w.node_code_legacy,w.status,w.priority,w.category,w.detail_kind,
+        w.title,w.description,w.client_name,w.town_legacy,w.detail_location,w.lat,w.lng,w.visit_type,COALESCE(z.code,'') AS zone_code,
+        (SELECT f.number FROM residential_folios f WHERE f.work_order_id=w.id) AS residential_number,
         EXISTS(SELECT 1 FROM plan_stop_orders pso WHERE pso.work_order_id=w.id) AS is_planned
-        FROM work_orders w WHERE w.deleted_at IS NULL AND (w.equipment_id IS NOT NULL OR w.node_id IS NOT NULL)`)
+        FROM work_orders w LEFT JOIN zones z ON z.id=w.zone_id
+        WHERE w.deleted_at IS NULL AND (w.equipment_id IS NOT NULL OR w.node_id IS NOT NULL OR (w.lat IS NOT NULL AND w.lng IS NOT NULL))`)
     ]);
     const workOrders = orders.map(row=>({
-      id:row.id,equipmentId:row.equipment_id||'',nodeId:row.node_id||'',nodeCode:row.node_code_legacy||'',
+      id:row.id,...(row.residential_number ? {folio:`NEWR-${String(row.residential_number).padStart(3,'0')}`} : {}),equipmentId:row.equipment_id||'',nodeId:row.node_id||'',nodeCode:row.node_code_legacy||'',
+      detailKind:row.detail_kind||'physical',category:row.category||'',title:row.title||'',description:row.description||'',
+      clientName:row.client_name||'',town:row.town_legacy||'',detailLocation:row.detail_location||'',lat:row.lat,lng:row.lng,
+      visitType:row.visit_type||'',region:row.zone_code||'',
       status:isInstallationCategory(row.category)?'completada':row.status||'',priority:row.priority||'',isPlanned:!!row.is_planned
     }));
     return {equipment,nodes,workOrders};
@@ -1825,8 +2058,11 @@ export async function loadStatePart(env, part, page = {}) {
     const records = part === 'equipment' ? await loadEquipment(env,ctx,page) : await loadNodes(env,ctx,page);
     const summary=entitySummaryQuery(part,page);
     const summaryRows=await all(env,summary.sql,summary.binds);
-    const stats={total:summaryRows.length,critical:0,warning:0,pending:0,clear:0};
-    for(const row of summaryRows){if(row.priority_key==='critico')stats.critical+=1;else if(row.priority_key==='atencion')stats.warning+=1;else if(row.priority_key==='pendiente')stats.pending+=1;else stats.clear+=1;}
+    const stats={total:summaryRows.length,critical:0,warning:0,pending:0,clear:0,outOfRegion:0};
+    for(const row of summaryRows){
+      if(row.priority_key==='critico')stats.critical+=1;else if(row.priority_key==='atencion')stats.warning+=1;else if(row.priority_key==='pendiente')stats.pending+=1;else stats.clear+=1;
+      if(Number(row.is_out_of_region))stats.outOfRegion+=1;
+    }
     const result={[key]:records,total:summaryRows.length,stats};
     if(page?.includeRelated==='1'&&records.length){
       const ids=records.map(record=>record.id);
@@ -1896,10 +2132,10 @@ export async function loadStatePart(env, part, page = {}) {
     const query = workOrderQuery(page);
     const needsZoneJoin = query.where.includes('z.');
     const totalJoin = needsZoneJoin ? ' LEFT JOIN zones z ON z.id=w.zone_id' : '';
-    const statsDetailKind = page?.detailKind === 'network' ? 'network' : 'physical';
+    const statsDetailKind = ['network','physical','residential'].includes(page?.detailKind) ? page.detailKind : 'physical';
     const excludedStatsCategories = statsDetailKind === 'physical' ? PHYSICAL_STATS_EXCLUDED_CATEGORIES : [];
     const statsCategoryClause = excludedStatsCategories.length ? ` AND lower(COALESCE(category,'')) NOT IN (${excludedStatsCategories.map(() => '?').join(',')})` : '';
-    const creatorKindClause = statsDetailKind === 'network' ? " AND w.detail_kind = 'network'" : (page?.detailKind === 'physical' ? " AND (w.detail_kind = 'physical' OR w.detail_kind IS NULL)" : '');
+    const creatorKindClause = statsDetailKind === 'network' ? " AND w.detail_kind = 'network'" : (statsDetailKind === 'residential' ? " AND (w.detail_kind = 'residential' OR (w.detail_kind = 'network' AND lower(COALESCE(w.category,'')) = 'detalle_modem_red'))" : " AND (w.detail_kind = 'physical' OR w.detail_kind IS NULL)");
 
     const usersMap = await getUserMap(env);
     const activeUsers = [...usersMap.values()].filter(u => !u.deleted_at && (u.active === null || u.active === undefined || Number(u.active) === 1));
@@ -1909,7 +2145,7 @@ export async function loadStatePart(env, part, page = {}) {
       .sort(sortByName)
       .map(user => ({ id: user.id, name: user.name || user.username || 'Soporte', username: user.username, color: user.color || '', role: normalizeRole(user.role) }));
     const mappedAttentionUsers = activeUsers
-      .filter(u => ['atencion_clientes', 'atencion'].includes(String(u.role || '').toLowerCase()))
+      .filter(u => ['administrador', 'admin', 'atencion_clientes', 'atencion'].includes(String(u.role || '').toLowerCase()))
       .sort(sortByName)
       .map(user => ({ id: user.id, name: user.name || user.username || 'Atención', username: user.username, color: user.color || '', role: normalizeRole(user.role) }));
 
@@ -1926,24 +2162,66 @@ export async function loadStatePart(env, part, page = {}) {
       }
     };
 
-    const [workOrders, placeNodeRows, rawDeletionRequests, creatorRows, totalRow, statsRow] = await Promise.all([
+    const isBgPoll = page?.bgPoll === '1';
+    const [workOrders, placeNodeRows, rawDeletionRequests, creatorRows, totalRow, statsRow, netStatsRow] = await Promise.all([
       loadWorkOrders(env, { users: usersMap, audit: null }, page),
-      page?.includeMapCatalog === '1'
-        ? all(env, "SELECT id,node_code,town FROM nodes WHERE deleted_at IS NULL ORDER BY rowid")
+      !isBgPoll && page?.includeMapCatalog === '1'
+        ? all(env, `SELECT n.id, n.node_code, n.town,
+                           e.id AS equipment_id, e.name AS equipment_name, e.ip AS equipment_ip, z.code AS equipment_region
+                    FROM nodes n
+                    LEFT JOIN equipment_nodes en ON en.node_id = n.id
+                    LEFT JOIN equipment e ON e.id = en.equipment_id AND e.deleted_at IS NULL
+                    LEFT JOIN zones z ON z.id = e.zone_id
+                    WHERE n.deleted_at IS NULL
+                    ORDER BY n.rowid, en.position`)
         : Promise.resolve([]),
-      (isWindowed || isScoped) ? loadDeletionRequests(env) : Promise.resolve([]),
-      fetchCreators(),
-      requestedSingleId
+      !isBgPoll && (isWindowed || isScoped) ? loadDeletionRequests(env) : Promise.resolve([]),
+      isBgPoll ? Promise.resolve([]) : fetchCreators(),
+      isBgPoll || requestedSingleId
         ? Promise.resolve(null)
         : first(env, `SELECT COUNT(*) AS total FROM work_orders w${totalJoin}${query.where}`, query.binds),
-      !isWindowed
+      isBgPoll || !isWindowed
         ? Promise.resolve(null)
         : (statsDetailKind === 'network'
             ? first(env, `SELECT COUNT(*) AS total, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND NOT (status='resuelto_soporte') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND priority IN ('muy_alta','alta') THEN 1 ELSE 0 END) AS critical, SUM(CASE WHEN status='completada' OR status='resuelto_soporte' THEN 1 ELSE 0 END) AS done FROM work_orders WHERE deleted_at IS NULL AND detail_kind = 'network'`)
-            : first(env, `SELECT COUNT(*) AS total, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND priority IN ('muy_alta','alta') THEN 1 ELSE 0 END) AS critical, SUM(CASE WHEN status='completada' THEN 1 ELSE 0 END) AS done FROM work_orders WHERE deleted_at IS NULL AND (detail_kind = 'physical' OR detail_kind IS NULL)${statsCategoryClause}`, excludedStatsCategories))
+            : statsDetailKind === 'residential'
+            ? first(env, `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') THEN 1 ELSE 0 END) AS pending,
+                SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND priority IN ('muy_alta','alta') THEN 1 ELSE 0 END) AS critical,
+                SUM(CASE WHEN status='completada' THEN 1 ELSE 0 END) AS done,
+                SUM(CASE WHEN detail_kind='residential' AND category='instalacion_residencial' AND COALESCE(status,'pendiente') <> 'completada' THEN 1 ELSE 0 END) AS pending_installations,
+                SUM(CASE WHEN detail_kind='residential' AND category='instalacion_residencial' AND status='completada' THEN 1 ELSE 0 END) AS installed_total,
+                SUM(CASE WHEN (detail_kind='residential' AND COALESCE(category,'') <> 'instalacion_residencial') OR (detail_kind='network' AND lower(COALESCE(category,''))='detalle_modem_red') THEN 1 ELSE 0 END) AS details_total,
+                SUM(CASE WHEN ((detail_kind='residential' AND COALESCE(category,'') <> 'instalacion_residencial') OR (detail_kind='network' AND lower(COALESCE(category,''))='detalle_modem_red')) AND COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') THEN 1 ELSE 0 END) AS details_pending
+              FROM work_orders WHERE deleted_at IS NULL AND (detail_kind = 'residential' OR (detail_kind = 'network' AND lower(COALESCE(category,'')) = 'detalle_modem_red'))`)
+            : first(env, `SELECT COUNT(*) AS total, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND priority IN ('muy_alta','alta') THEN 1 ELSE 0 END) AS critical, SUM(CASE WHEN status='completada' THEN 1 ELSE 0 END) AS done FROM work_orders WHERE deleted_at IS NULL AND (detail_kind = 'physical' OR detail_kind IS NULL)${statsCategoryClause}`, excludedStatsCategories)),
+      isBgPoll || !isWindowed || statsDetailKind !== 'physical'
+        ? Promise.resolve(null)
+        : first(env, `SELECT COUNT(*) AS total, SUM(CASE WHEN COALESCE(status,'pendiente') NOT IN ('completada','no_realizado') AND NOT (status='resuelto_soporte') THEN 1 ELSE 0 END) AS pending FROM work_orders WHERE deleted_at IS NULL AND detail_kind = 'network'`)
     ]);
 
-    const placeNodes = (placeNodeRows || []).map(row => ({ id: row.id, nodeCode: row.node_code || '', town: row.town || '' }));
+    const placeNodeMap = new Map();
+    for (const row of placeNodeRows || []) {
+      if (!row?.id) continue;
+      const existing = placeNodeMap.get(row.id);
+      if (!existing) {
+        placeNodeMap.set(row.id, {
+          id: row.id,
+          nodeCode: row.node_code || '',
+          town: row.town || '',
+          equipmentId: row.equipment_id || '',
+          equipmentName: row.equipment_name || '',
+          equipmentIp: row.equipment_ip || '',
+          equipmentRegion: row.equipment_region || ''
+        });
+      } else if (!existing.equipmentId && row.equipment_id) {
+        existing.equipmentId = row.equipment_id;
+        existing.equipmentName = row.equipment_name || '';
+        existing.equipmentIp = row.equipment_ip || '';
+        existing.equipmentRegion = row.equipment_region || '';
+      }
+    }
+    const placeNodes = [...placeNodeMap.values()];
     const visibleIds = new Set(workOrders.map(order => order.id));
     const deletionRequests = (isWindowed || isScoped)
       ? rawDeletionRequests.filter(request => visibleIds.has(request.targetId) || visibleIds.has(request.detailId))
@@ -1957,7 +2235,19 @@ export async function loadStatePart(env, part, page = {}) {
       workOrders,
       deletionRequests,
       total: totalCount,
-      stats: { total: Number(statsRow?.total) || 0, pending: Number(statsRow?.pending) || 0, critical: Number(statsRow?.critical) || 0, done: Number(statsRow?.done) || 0 },
+      stats: {
+        total: Number(statsRow?.total) || 0,
+        pending: Number(statsRow?.pending) || 0,
+        critical: Number(statsRow?.critical) || 0,
+        done: Number(statsRow?.done) || 0,
+        ...(statsDetailKind === 'residential' ? {
+          pendingInstallations: Number(statsRow?.pending_installations) || 0,
+          installedTotal: Number(statsRow?.installed_total) || 0,
+          detailsTotal: Number(statsRow?.details_total) || 0,
+          detailsPending: Number(statsRow?.details_pending) || 0
+        } : {})
+      },
+      ...(netStatsRow ? { networkStats: { total: Number(netStatsRow?.total) || 0, pending: Number(netStatsRow?.pending) || 0 } } : {}),
       creators: creatorRows.map(user => ({ id: user.id, name: user.name || user.username || 'Usuario', color: user.color || '' })),
       supportUsers: mappedSupportUsers,
       attentionUsers: mappedAttentionUsers,
@@ -2037,12 +2327,14 @@ export async function loadStatePart(env, part, page = {}) {
     if (primaryViewerId) {
       workOrderTasks.push(loadAllWorkOrderPages(env,usersMap,{assignee:primaryViewerId,openOnly:'1',includeNoRealizado:'1'}));
     }
-    const [woBatches, rawDeletionRequests, materialMovements, technicians, userRows] = await Promise.all([
+    const [woBatches, rawDeletionRequests, materialMovements, technicians, userRows, materials, routes] = await Promise.all([
       Promise.all(workOrderTasks),
       loadDeletionRequests(env),
       loadAllMaterialMovements(env),
       loadTechnicians(env),
-      all(env, `SELECT u.id,u.name,u.username,u.phone,u.color,u.active,u.status,u.deleted_at,r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.deleted_at IS NULL ORDER BY lower(u.name),u.rowid`)
+      all(env, `SELECT u.id,u.name,u.username,u.phone,u.color,u.active,u.status,u.deleted_at,r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.deleted_at IS NULL ORDER BY lower(u.name),u.rowid`),
+      loadMaterials(env),
+      loadRoutes(env)
     ]);
     const users = (userRows || []).map(row => ({
       id: row.id,
@@ -2058,7 +2350,7 @@ export async function loadStatePart(env, part, page = {}) {
     const workOrders=[...workOrdersById.values()];
     const visibleIds=new Set([...equipmentIds,...nodeIds,...detailIds]);
     const deletionRequests=rawDeletionRequests.filter(request=>visibleIds.has(request.targetId)||visibleIds.has(request.nodeId)||visibleIds.has(request.detailId));
-    return {weekPlan,prepChecked,syncMeta:syncMeta||{},equipment,nodes,workOrders,deletionRequests,materialMovements,technicians,users};
+    return {weekPlan,prepChecked,syncMeta:syncMeta||{},equipment,nodes,workOrders,deletionRequests,materialMovements,technicians,users,materials,routes};
   }
   throw new Error(`Seccion de datos no permitida: ${part}`);
 }
@@ -2144,7 +2436,206 @@ async function upsertNode(env,rec) {
    [rec.id,upperTownText(rec.nodeCode),upperTownText(rec.town || rec.name),zoneId,nullableNumber(rec.lat),nullableNumber(rec.lng),text(rec.status,'activo'),text(rec.notes),rec.createdAt??null,rec.updatedAt??null,rec.deletedAt??null,createdBy,updatedBy,deletedBy]);
 }
 
+async function validateResidentialUniqueFields(env, rec) {
+  if (!rec || rec.deletedAt || rec.detailKind !== 'residential') return;
+  const res = rec.technicianReport?.residentialInstallation;
+  if (!res || typeof res !== 'object') return;
+  const cleanIp = text(res.ip).trim();
+  const cleanSerial = text(res.serialNumber).trim().toUpperCase();
+  res.ip = cleanIp;
+  res.serialNumber = cleanSerial;
+
+  if (cleanIp) {
+    const dupIp = await first(
+      env,
+      `SELECT w.id, w.client_name, w.category, rf.number AS residential_folio_num
+       FROM work_orders w
+       JOIN work_order_reports r ON r.work_order_id = w.id
+       LEFT JOIN residential_folios rf ON rf.work_order_id = w.id
+       WHERE w.deleted_at IS NULL
+         AND w.detail_kind = 'residential'
+         AND w.id <> ?
+         AND lower(trim(COALESCE(json_extract(r.raw_json, '$.residentialInstallation.ip'), ''))) = lower(?)
+       LIMIT 1`,
+      [rec.id, cleanIp]
+    );
+    if (dupIp) {
+      const client = text(dupIp.client_name, 'otro cliente');
+      const folio = dupIp.residential_folio_num
+        ? `NEWR-${String(dupIp.residential_folio_num).padStart(3, '0')}`
+        : workOrderFolio({ id: dupIp.id, detail_kind: 'residential', category: dupIp.category });
+      const err = new Error(`La IP ${cleanIp} ya está asignada a ${client} (${folio}). No se puede repetir.`);
+      err.status = 400;
+      err.code = 'DUPLICATE_RESIDENTIAL_IP';
+      err.syncType = 'DATOS_INVALIDOS';
+      throw err;
+    }
+  }
+
+  if (cleanSerial) {
+    const dupSerial = await first(
+      env,
+      `SELECT w.id, w.client_name, w.category, rf.number AS residential_folio_num
+       FROM work_orders w
+       JOIN work_order_reports r ON r.work_order_id = w.id
+       LEFT JOIN residential_folios rf ON rf.work_order_id = w.id
+       WHERE w.deleted_at IS NULL
+         AND w.detail_kind = 'residential'
+         AND w.id <> ?
+         AND upper(trim(COALESCE(json_extract(r.raw_json, '$.residentialInstallation.serialNumber'), ''))) = ?
+       LIMIT 1`,
+      [rec.id, cleanSerial]
+    );
+    if (dupSerial) {
+      const client = text(dupSerial.client_name, 'otro cliente');
+      const folio = dupSerial.residential_folio_num
+        ? `NEWR-${String(dupSerial.residential_folio_num).padStart(3, '0')}`
+        : workOrderFolio({ id: dupSerial.id, detail_kind: 'residential', category: dupSerial.category });
+      const err = new Error(`El número de serie ${cleanSerial} ya está registrado en ${client} (${folio}). No se puede repetir.`);
+      err.status = 400;
+      err.code = 'DUPLICATE_RESIDENTIAL_SERIAL';
+      err.syncType = 'DATOS_INVALIDOS';
+      throw err;
+    }
+  }
+}
+
+export async function sanitizeTechnicianEquipmentRecord(env, incomingRec) {
+  const id = nullableText(incomingRec?.id);
+  if (!id || incomingRec?.deletedAt || incomingRec?.purgedAt) return null;
+  const rows = await loadEquipment(env, { users: new Map(), audit: new Map() }, { id });
+  const existing = rows[0];
+  if (!existing || existing.deletedAt || existing.purgedAt) return null;
+  const hasKey = (obj, prop) => Object.prototype.hasOwnProperty.call(obj, prop);
+  const existingPortCount = Number.isInteger(Number(existing.balancerPortCount)) && Number(existing.balancerPortCount) >= 1 && Number(existing.balancerPortCount) <= 48
+    ? Number(existing.balancerPortCount)
+    : 9;
+  const sanitized = clone(existing);
+  delete sanitized.radioLinks;
+  delete sanitized.linkedNodeIds;
+  const pickText = (prop) => (hasKey(incomingRec, prop) ? (incomingRec[prop] ?? '') : existing[prop]);
+  sanitized.towerMaterialNotes = pickText('towerMaterialNotes');
+  sanitized.towerSections = pickText('towerSections');
+  sanitized.towerRadios = pickText('towerRadios');
+  sanitized.towerBatteries = pickText('towerBatteries');
+  sanitized.towerPanels = pickText('towerPanels');
+  sanitized.towerExtraNotes = pickText('towerExtraNotes');
+  sanitized.towerMaterialPhotos = hasKey(incomingRec, 'towerMaterialPhotos')
+    ? (Array.isArray(incomingRec.towerMaterialPhotos) ? clone(incomingRec.towerMaterialPhotos) : [])
+    : (Array.isArray(existing.towerMaterialPhotos) ? clone(existing.towerMaterialPhotos) : []);
+  sanitized.towerMaterialSlots = hasKey(incomingRec, 'towerMaterialSlots')
+    ? (incomingRec.towerMaterialSlots && typeof incomingRec.towerMaterialSlots === 'object' ? clone(incomingRec.towerMaterialSlots) : null)
+    : (existing.towerMaterialSlots && typeof existing.towerMaterialSlots === 'object' ? clone(existing.towerMaterialSlots) : null);
+  sanitized.towerMaterialUpdatedAt = hasKey(incomingRec, 'towerMaterialUpdatedAt') ? (incomingRec.towerMaterialUpdatedAt ?? null) : existing.towerMaterialUpdatedAt;
+  sanitized.towerMaterialUpdatedByName = hasKey(incomingRec, 'towerMaterialUpdatedByName') ? (incomingRec.towerMaterialUpdatedByName ?? null) : existing.towerMaterialUpdatedByName;
+  sanitized.towerMaterialUpdatedById = hasKey(incomingRec, 'towerMaterialUpdatedById') ? (incomingRec.towerMaterialUpdatedById ?? null) : existing.towerMaterialUpdatedById;
+  sanitized.balancerPortCount = existingPortCount;
+  if (hasKey(incomingRec, 'balancerPorts') && Array.isArray(incomingRec.balancerPorts)) {
+    sanitized.balancerPorts = incomingRec.balancerPorts.slice(0, existingPortCount).map((p, idx) => ({
+      port: Number(p?.port) || (idx + 1),
+      label: String(p?.label || '').trim(),
+      frontPhoto: String(p?.frontPhoto || '').trim(),
+      backPhoto: String(p?.backPhoto || '').trim()
+    }));
+  }
+  sanitized.updatedAt = incomingRec.updatedAt || sanitized.towerMaterialUpdatedAt || new Date().toISOString();
+  if (hasKey(incomingRec, 'updatedById')) sanitized.updatedById = incomingRec.updatedById;
+  return sanitized;
+}
+
+export async function getWorkOrderSecurityMeta(env, workOrderId) {
+  const id = nullableText(workOrderId);
+  if (!id) return null;
+  return await first(
+    env,
+    `SELECT w.id, w.detail_kind, w.category, w.target_role, w.origin_role, w.created_by,
+            w.assigned_user_id, w.deleted_at,
+            EXISTS(SELECT 1 FROM plan_stop_orders pso WHERE pso.work_order_id = w.id) AS is_in_plan,
+            json_extract(r.raw_json, '$.residentialInstallation.ip') AS residential_ip
+     FROM work_orders w
+     LEFT JOIN work_order_reports r ON r.work_order_id = w.id
+     WHERE w.id = ?
+     LIMIT 1`,
+    [id]
+  );
+}
+
+function computeWorkOrderUnresolvableFlag(rec) {
+  if (!rec || typeof rec !== 'object') return 0;
+  const rep = rec.technicianReport && typeof rec.technicianReport === 'object' ? rec.technicianReport : {};
+  if (
+    rec.unresolvable === true
+    || rep.unresolvable === true
+    || rep.unresolvableConfirmed === true
+    || rep.confirmedUnresolvable === true
+    || rep.result === 'no_realizable'
+    || rep.result === 'no_realizado'
+    || String(rec.status || '').trim().toLowerCase() === 'no_realizado'
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+const NETWORK_MODEM_DETAIL_CATEGORY = 'detalle_modem_red';
+
+async function validateNetworkModemPriority(env, rec) {
+  if (!rec || rec.deletedAt) return;
+  const category = text(rec.category).trim().toLowerCase();
+  if (category !== NETWORK_MODEM_DETAIL_CATEGORY) return;
+  rec.detailKind = 'network';
+  const prio = text(rec.priority).trim().toLowerCase();
+  if (!prio) {
+    const existing = rec.id ? await first(env, 'SELECT priority FROM work_orders WHERE id=?', [rec.id]) : null;
+    const existingPrio = text(existing?.priority).trim().toLowerCase();
+    rec.priority = ['media', 'alta', 'muy_alta'].includes(existingPrio) ? existingPrio : 'media';
+    return;
+  }
+  if (!['media', 'alta', 'muy_alta'].includes(prio)) {
+    const err = new Error('Los detalles de módem en Detalles de red deben tener prioridad Media o superior.');
+    err.status = 400;
+    err.code = 'NETWORK_MODEM_PRIORITY_TOO_LOW';
+    err.syncType = 'DATOS_INVALIDOS';
+    throw err;
+  }
+  rec.priority = prio;
+}
+
+async function checkWorkOrderOptimisticConflict(env, rec) {
+  if (!rec || !rec.id || rec._forceOverwrite === true) return;
+  const baseRaw = text(rec._baseUpdatedAt).trim();
+  if (!baseRaw || !env?.DB) return;
+  const baseMs = Date.parse(baseRaw);
+  if (!Number.isFinite(baseMs)) return;
+  const existing = await first(env, 'SELECT id, updated_at FROM work_orders WHERE id = ? LIMIT 1', [rec.id]);
+  if (!existing?.updated_at) return;
+  const existingMs = Date.parse(existing.updated_at);
+  if (Number.isFinite(existingMs) && existingMs > baseMs + 1000) {
+    const usersMap = await getUserMap(env);
+    const latestList = await loadWorkOrders(env, { users: usersMap, audit: null }, { id: rec.id });
+    const latestRecord = latestList[0] || null;
+    const editorName = latestRecord?.updatedByName || latestRecord?.lastActionBy || 'otro usuario';
+    const err = new Error(`El detalle fue actualizado por ${editorName} (${existing.updated_at}) mientras editabas o estabas sin conexión.`);
+    err.status = 409;
+    err.type = 'CONFLICTO';
+    err.code = 'CONFLICT_STALE_RECORD';
+    err.latestRecord = latestRecord;
+    throw err;
+  }
+}
+
 async function upsertWorkOrder(env,rec) {
+  await checkWorkOrderOptimisticConflict(env, rec);
+  delete rec._baseUpdatedAt;
+  delete rec._forceOverwrite;
+  await validateResidentialUniqueFields(env, rec);
+  await validateNetworkModemPriority(env, rec);
+  if (rec.detailKind === 'residential' && rec.category === 'instalacion_residencial') {
+    await run(env, `INSERT INTO residential_folios(work_order_id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM residential_folios WHERE work_order_id=?)`, [rec.id, rec.id]);
+    const folio = await first(env, 'SELECT number FROM residential_folios WHERE work_order_id=?', [rec.id]);
+    rec.folio = `NEWR-${String(folio.number).padStart(3, '0')}`;
+    if (rec.technicianReport?.residentialInstallation) rec.technicianReport.residentialInstallation.number = rec.folio;
+  }
   const zoneId=await ensureZone(env,rec.region || rec.zone);
   const isInstallation=isInstallationCategory(rec.category);
   const status=isInstallation?'completada':text(rec.status,'pendiente');
@@ -2173,16 +2664,19 @@ async function upsertWorkOrder(env,rec) {
     resolveValidUserId(env, rec.updatedById),
     resolveValidUserId(env, rec.deletedById)
   ]);
-  const insertSql = `INSERT INTO work_orders(id,title,category,detail_kind,review_opened_at,review_opened_by,reviewed_at,last_resent_at,follow_ups_json,source_order_id,description,legacy_desc,client_name,client_phone,equipment_id,node_id,equipment_name_legacy,node_code_legacy,node_name_legacy,town_legacy,priority,visit_type,zone_id,status,detail_location,lat,lng,legacy_technician_id,created_at,updated_at,completed_at,deleted_at,created_by,updated_by,deleted_by,target_role,origin_role,assigned_user_id,assigned_user_name)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-   ON CONFLICT(id) DO UPDATE SET title=excluded.title,category=excluded.category,detail_kind=excluded.detail_kind,review_opened_at=CASE WHEN excluded.status='pendiente' AND excluded.last_resent_at IS NOT NULL THEN NULL ELSE COALESCE(NULLIF(work_orders.review_opened_at,''),NULLIF(excluded.review_opened_at,'')) END,review_opened_by=CASE WHEN excluded.status='pendiente' AND excluded.last_resent_at IS NOT NULL THEN NULL WHEN NULLIF(work_orders.review_opened_at,'') IS NULL THEN excluded.review_opened_by ELSE work_orders.review_opened_by END,reviewed_at=excluded.reviewed_at,last_resent_at=excluded.last_resent_at,follow_ups_json=excluded.follow_ups_json,source_order_id=excluded.source_order_id,description=excluded.description,legacy_desc=excluded.legacy_desc,client_name=excluded.client_name,client_phone=excluded.client_phone,equipment_id=excluded.equipment_id,node_id=excluded.node_id,equipment_name_legacy=excluded.equipment_name_legacy,node_code_legacy=excluded.node_code_legacy,node_name_legacy=excluded.node_name_legacy,town_legacy=excluded.town_legacy,priority=excluded.priority,visit_type=excluded.visit_type,zone_id=excluded.zone_id,status=CASE WHEN work_orders.status='en_revision' AND excluded.status='pendiente' AND excluded.last_resent_at IS NULL THEN work_orders.status ELSE excluded.status END,detail_location=excluded.detail_location,lat=excluded.lat,lng=excluded.lng,legacy_technician_id=excluded.legacy_technician_id,created_at=COALESCE(work_orders.created_at,excluded.created_at),updated_at=excluded.updated_at,completed_at=excluded.completed_at,deleted_at=excluded.deleted_at,created_by=COALESCE(work_orders.created_by,excluded.created_by),updated_by=COALESCE(excluded.updated_by,work_orders.updated_by),deleted_by=COALESCE(excluded.deleted_by,work_orders.deleted_by),target_role=COALESCE(excluded.target_role,work_orders.target_role),origin_role=COALESCE(excluded.origin_role,work_orders.origin_role),assigned_user_id=excluded.assigned_user_id,assigned_user_name=excluded.assigned_user_name`;
-  const insertBinds = [rec.id,text(rec.title,'Detalle'),rec.category??null,rec.detailKind==='network'?'network':'physical',nullableText(rec.reviewOpenedAt),validReviewOpenedBy,rec.reviewedAt??null,rec.lastResentAt??null,JSON.stringify(Array.isArray(rec.followUps)?rec.followUps:[]),nullableText(rec.sourceOrderId),rec.description??null,rec.desc??null,rec.clientName??null,rec.clientPhone??rec.phone??null,validEquipmentId,validNodeId,equipmentName,nodeCode,nodeName,town,text(rec.priority),text(rec.visitType),zoneId,status,rec.detailLocation??null,nullableNumber(rec.lat),nullableNumber(rec.lng),rec.technicianId??null,rec.createdAt??null,rec.updatedAt??null,completedAt,rec.deletedAt??null,validCreatedBy,validUpdatedBy,validDeletedBy,targetRole,originRole,assignedUserId,assignedUserName];
+  const unresolvableFlag = computeWorkOrderUnresolvableFlag(rec);
+  const insertSql = `INSERT INTO work_orders(id,title,category,detail_kind,review_opened_at,review_opened_by,reviewed_at,last_resent_at,follow_ups_json,source_order_id,description,legacy_desc,client_name,client_phone,equipment_id,node_id,equipment_name_legacy,node_code_legacy,node_name_legacy,town_legacy,priority,visit_type,zone_id,status,detail_location,lat,lng,legacy_technician_id,created_at,updated_at,completed_at,deleted_at,created_by,updated_by,deleted_by,target_role,origin_role,assigned_user_id,assigned_user_name,unresolvable)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+   ON CONFLICT(id) DO UPDATE SET title=excluded.title,category=excluded.category,detail_kind=excluded.detail_kind,review_opened_at=CASE WHEN excluded.status='pendiente' AND excluded.last_resent_at IS NOT NULL THEN NULL ELSE COALESCE(NULLIF(work_orders.review_opened_at,''),NULLIF(excluded.review_opened_at,'')) END,review_opened_by=CASE WHEN excluded.status='pendiente' AND excluded.last_resent_at IS NOT NULL THEN NULL WHEN NULLIF(work_orders.review_opened_at,'') IS NULL THEN excluded.review_opened_by ELSE work_orders.review_opened_by END,reviewed_at=excluded.reviewed_at,last_resent_at=excluded.last_resent_at,follow_ups_json=excluded.follow_ups_json,source_order_id=excluded.source_order_id,description=excluded.description,legacy_desc=excluded.legacy_desc,client_name=excluded.client_name,client_phone=excluded.client_phone,equipment_id=excluded.equipment_id,node_id=excluded.node_id,equipment_name_legacy=excluded.equipment_name_legacy,node_code_legacy=excluded.node_code_legacy,node_name_legacy=excluded.node_name_legacy,town_legacy=excluded.town_legacy,priority=excluded.priority,visit_type=excluded.visit_type,zone_id=excluded.zone_id,status=CASE WHEN work_orders.status='en_revision' AND excluded.status='pendiente' AND excluded.last_resent_at IS NULL THEN work_orders.status ELSE excluded.status END,detail_location=excluded.detail_location,lat=excluded.lat,lng=excluded.lng,legacy_technician_id=excluded.legacy_technician_id,created_at=COALESCE(work_orders.created_at,excluded.created_at),updated_at=excluded.updated_at,completed_at=excluded.completed_at,deleted_at=excluded.deleted_at,created_by=COALESCE(work_orders.created_by,excluded.created_by),updated_by=COALESCE(excluded.updated_by,work_orders.updated_by),deleted_by=COALESCE(excluded.deleted_by,work_orders.deleted_by),target_role=COALESCE(excluded.target_role,work_orders.target_role),origin_role=COALESCE(excluded.origin_role,work_orders.origin_role),assigned_user_id=excluded.assigned_user_id,assigned_user_name=excluded.assigned_user_name,unresolvable=excluded.unresolvable`;
+  const resolvedTitle = text(rec.title) || text(rec.description) || [text(rec.category), text(rec.clientName), text(nodeName || town || equipmentName)].filter(Boolean).join(' · ') || 'Registro operativo';
+  const insertBinds = [rec.id,resolvedTitle,rec.category??null,['network','residential'].includes(rec.detailKind)?rec.detailKind:'physical',nullableText(rec.reviewOpenedAt),validReviewOpenedBy,rec.reviewedAt??null,rec.lastResentAt??null,JSON.stringify(Array.isArray(rec.followUps)?rec.followUps:[]),nullableText(rec.sourceOrderId),rec.description??null,rec.desc??null,rec.clientName??null,rec.clientPhone??rec.phone??null,validEquipmentId,validNodeId,equipmentName,nodeCode,nodeName,town,text(rec.priority),text(rec.visitType),zoneId,status,rec.detailLocation??null,nullableNumber(rec.lat),nullableNumber(rec.lng),rec.technicianId??null,rec.createdAt??null,rec.updatedAt??null,completedAt,rec.deletedAt??null,validCreatedBy,validUpdatedBy,validDeletedBy,targetRole,originRole,assignedUserId,assignedUserName,unresolvableFlag];
 
   try {
     await run(env, insertSql, insertBinds);
   } catch (error) {
-    if (/no column named/i.test(String(error?.message || error))) {
-      await ensureRelationalSchema(env);
+    if (/no (?:column named|such column)/i.test(String(error?.message || error))) {
+      await syncWorkOrderColumns(env);
+      await ensureRelationalSchema(env, { force: true });
       await run(env, insertSql, insertBinds);
     } else {
       throw error;
@@ -2252,10 +2746,14 @@ async function upsertUser(env,rec) {
     resolveValidUserId(env, rec.createdById),
     resolveValidUserId(env, rec.updatedById)
   ]);
+  const normalizedStatus = (rec.active === false || Number(rec.active) === 0 || String(rec.status || '').trim().toLowerCase() === 'inactivo')
+    ? 'inactivo'
+    : 'activo';
+  const normalizedActive = normalizedStatus === 'activo' ? 1 : 0;
   await run(env, `INSERT INTO users(id,name,username,password_legacy,password_hash,role_id,legacy_role,phone,color,status,active,notes,created_at,updated_at,deleted_at,created_by,updated_by) VALUES(?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,username=excluded.username,password_legacy=CASE WHEN excluded.password_hash IS NOT NULL THEN NULL ELSE users.password_legacy END,password_hash=COALESCE(excluded.password_hash,users.password_hash),role_id=excluded.role_id,legacy_role=excluded.legacy_role,phone=excluded.phone,color=excluded.color,status=excluded.status,active=excluded.active,notes=excluded.notes,created_at=COALESCE(users.created_at,excluded.created_at),updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,created_by=COALESCE(users.created_by,excluded.created_by),updated_by=COALESCE(excluded.updated_by,users.updated_by)`,
-    [rec.id,text(rec.name,rawUsername),finalUsername,passwordHash,roleId,text(rec.role),text(rec.phone),nullableText(rec.color),text(rec.status,'activo'),boolInt(rec.active,true),text(rec.notes),rec.createdAt??null,rec.updatedAt??null,rec.deletedAt??null,createdBy,updatedBy]);
-  await replaceZones(env,'user_zones','user_id',rec.id,rec.zones);
+    [rec.id,text(rec.name,rawUsername),finalUsername,passwordHash,roleId,text(rec.role),text(rec.phone),nullableText(rec.color),normalizedStatus,normalizedActive,text(rec.notes),rec.createdAt??null,rec.updatedAt??null,rec.deletedAt??null,createdBy,updatedBy]);
+  await replaceZones(env,'user_zones','user_id',rec.id,rec.zones || rec.regions);
 }
 
 async function upsertTechnician(env,rec) {
@@ -2586,6 +3084,31 @@ export async function replaceWeekPlan(env,weekPlan,{touch=true}={}) {
   return touch ? touchSync(env) : null;
 }
 
+export async function updatePlanStopSchedule(env,planId,stopId,scheduledDate,position=null) {
+  const cleanPlanId=text(planId).trim();
+  const cleanStopId=text(stopId).trim();
+  const cleanDate=text(scheduledDate).trim();
+  if(!cleanPlanId||!cleanStopId) throw new Error('Plan o parada invalida');
+  if(cleanDate&&!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) throw new Error('Fecha invalida');
+  const rows=await all(env,'SELECT id,raw_json FROM plan_stops WHERE plan_id=? ORDER BY position',[cleanPlanId]);
+  const row=rows.find(item=>String(parseJson(item.raw_json,{})?.id||'')===cleanStopId);
+  if(!row) throw new Error('No se encontro la parada en el plan indicado');
+  const stop=parseJson(row.raw_json,{})||{};
+  stop.scheduledDate=cleanDate;
+  stop.updatedAt=new Date().toISOString();
+  if (position !== null && position !== undefined) {
+    const requestedPosition=Number(position);
+    if (!Number.isInteger(requestedPosition)) throw new Error('Posicion invalida');
+    const ordered=rows.filter(item=>item.id!==row.id);
+    ordered.splice(Math.max(0,Math.min(ordered.length,requestedPosition)),0,{...row,raw_json:JSON.stringify(stop)});
+    await run(env,'UPDATE plan_stops SET position=position+1000000 WHERE plan_id=?',[cleanPlanId]);
+    await batchChunks(env,ordered.map((item,index)=>env.DB.prepare('UPDATE plan_stops SET position=?,raw_json=? WHERE id=? AND plan_id=?').bind(index,item.id===row.id?JSON.stringify(stop):item.raw_json,item.id,cleanPlanId)));
+  } else {
+    await run(env,'UPDATE plan_stops SET raw_json=? WHERE id=? AND plan_id=?',[JSON.stringify(stop),row.id,cleanPlanId]);
+  }
+  return {time:await touchSync(env),stop};
+}
+
 export async function deletePlans(env, planIds) {
   const ids = [...new Set(
     (Array.isArray(planIds) ? planIds : [])
@@ -2727,6 +3250,32 @@ async function findLegacyEvidenceDataUrl(env,workOrderId,index=0) {
   return photos[index]||'';
 }
 
+function decodeDataUrlImage(dataUrl) {
+  const match = String(dataUrl || '').match(/^data:(image\/([a-z0-9.+-]+));base64,(.+)$/i);
+  if (!match) return null;
+  const contentType = match[1].toLowerCase();
+  const rawExt = match[2].toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ext = rawExt === 'jpeg' ? 'jpg' : (rawExt || 'bin');
+  const bytes = Uint8Array.from(atob(match[3]), ch => ch.charCodeAt(0));
+  return { contentType, ext, bytes };
+}
+
+export async function getEvidenceAsset(env, evidenceId) {
+  const row = await first(env, 'SELECT * FROM work_order_evidence WHERE id=?', [evidenceId]);
+  if (!row) return null;
+  if (row.storage_type === 'r2' && env.EVIDENCE_BUCKET && typeof env.EVIDENCE_BUCKET.get === 'function') {
+    const obj = await env.EVIDENCE_BUCKET.get(row.storage_key);
+    if (obj) {
+      return {
+        body: obj.body,
+        contentType: obj.httpMetadata?.contentType || 'image/jpeg'
+      };
+    }
+  }
+  const dataUrl = await getEvidenceDataUrl(env, evidenceId);
+  return dataUrl ? { dataUrl } : null;
+}
+
 export async function getEvidenceDataUrl(env,evidenceId) {
   const row=await first(env,'SELECT * FROM work_order_evidence WHERE id=?',[evidenceId]);
   if (!row) return '';
@@ -2738,6 +3287,16 @@ export async function getEvidenceDataUrl(env,evidenceId) {
     const siblings=await all(env,'SELECT id FROM work_order_evidence WHERE work_order_id=? ORDER BY created_at,id',[row.work_order_id]);
     const index=Math.max(0,siblings.findIndex(x=>x.id===row.id));
     return findLegacyEvidenceDataUrl(env,row.work_order_id,index);
+  }
+  if (row.storage_type==='legacy_reference') {
+    const key = text(row.storage_key).trim();
+    if (/^data:image\//i.test(key)) return key;
+    const refSlug = key.startsWith('/api/evidence/') ? decodeURIComponent(key.slice('/api/evidence/'.length).split(/[?#]/)[0]) : '';
+    if (refSlug) {
+      const byAppData = parseJson(await getLegacyAppDataValue(env, `evidence:${refSlug}`), {})?.dataUrl || '';
+      if (byAppData) return byAppData;
+    }
+    return '';
   }
   return '';
 }
@@ -2769,6 +3328,9 @@ export async function upsertWorkOrderReport(env,incomingWorkOrder) {
   if (!incomingWorkOrder?.id) throw new Error('Detalle tecnico invalido');
   const exists=await first(env,'SELECT id FROM work_orders WHERE id=?',[incomingWorkOrder.id]);
   const rec=clone(incomingWorkOrder);
+  await checkWorkOrderOptimisticConflict(env, rec);
+  delete rec._baseUpdatedAt;
+  delete rec._forceOverwrite;
   if (!exists && !rec.title && !rec.desc && !rec.description && !rec.clientName) {
     throw new Error('No se encontro el detalle en D1');
   }
@@ -2776,18 +3338,67 @@ export async function upsertWorkOrderReport(env,incomingWorkOrder) {
   const report=rec.technicianReport&&typeof rec.technicianReport==='object'?rec.technicianReport:null;
   if (!report) { await upsertWorkOrder(env,rec); const time=await touchSync(env); return {record:rec,time}; }
   const photos=[];
-  if (Array.isArray(report.evidencePhotos)) photos.push(...report.evidencePhotos.filter(Boolean));
-  if (report.evidencePhoto && !photos.includes(report.evidencePhoto)) photos.push(report.evidencePhoto);
+  const seenPhoto = new Set();
+  const pushPhoto = (p) => {
+    if (p && typeof p === 'string' && !seenPhoto.has(p)) {
+      seenPhoto.add(p);
+      photos.push(p);
+    }
+  };
+  if (Array.isArray(report.evidencePhotos)) report.evidencePhotos.forEach(pushPhoto);
+  pushPhoto(report.evidencePhoto);
   const cleanReport={...report}; delete cleanReport.evidencePhoto; delete cleanReport.evidencePhotos;
-  delete rec.technicianReport;
-  await upsertWorkOrder(env,rec);
+  const completedUserId = await resolveValidUserId(env, report.completedBy);
   const reportRow=await first(env,'SELECT id FROM work_order_reports WHERE work_order_id=?',[rec.id]);
   const reportId=reportRow?.id||generatedId('wr');
-  const completedUserId = await resolveValidUserId(env, report.completedBy);
-  await run(env, `INSERT INTO work_order_reports(id,work_order_id,result,solution,material_used,reason,completed_by,completed_by_name_legacy,completed_at,evidence_photo_legacy,raw_json) VALUES(?,?,?,?,?,?,?,?,?,NULL,?)
-    ON CONFLICT(work_order_id) DO UPDATE SET result=excluded.result,solution=excluded.solution,material_used=excluded.material_used,reason=excluded.reason,completed_by=excluded.completed_by,completed_by_name_legacy=excluded.completed_by_name_legacy,completed_at=excluded.completed_at,evidence_photo_legacy=NULL,raw_json=excluded.raw_json`, [reportId,rec.id,text(report.result),text(report.solution),text(report.materialUsed),text(report.reason),completedUserId,text(report.completedByName),report.completedAt??null,JSON.stringify(cleanReport)]);
   const existingEvidence = await all(env,'SELECT * FROM work_order_evidence WHERE work_order_id=?',[rec.id]);
   const existingEvidenceById = new Map(existingEvidence.map(item => [item.id, item]));
+  // Extraer fotos inline de residentialInstallation a work_order_evidence para no inflar raw_json
+  const storedDataUrlMap = new Map();
+  const normalizeResPhoto = (val) => {
+    if (!val || typeof val !== 'string') return val;
+    if (/^\/api\/evidence\//.test(val)) {
+      pushPhoto(val);
+      return val;
+    }
+    if (/^data:image\//i.test(val)) {
+      if (storedDataUrlMap.has(val)) return storedDataUrlMap.get(val);
+      const evId = generatedId('we');
+      const apiUrl = `/api/evidence/${encodeURIComponent(evId)}`;
+      storedDataUrlMap.set(val, { evId, apiUrl });
+      pushPhoto(val);
+      return apiUrl;
+    }
+    return val;
+  };
+  if (cleanReport.residentialInstallation && typeof cleanReport.residentialInstallation === 'object') {
+    const resCopy = { ...cleanReport.residentialInstallation };
+    for (const key of ['passwordPhoto', 'contractPhoto', 'paymentProofPhoto', 'modemPhoto', 'serialPhoto']) {
+      if (resCopy[key]) {
+        const mapped = normalizeResPhoto(resCopy[key]);
+        resCopy[key] = typeof mapped === 'object' ? mapped.apiUrl : mapped;
+      }
+    }
+    if (Array.isArray(resCopy.contractPhotos)) {
+      resCopy.contractPhotos = resCopy.contractPhotos.map(p => {
+        const mapped = normalizeResPhoto(p);
+        return typeof mapped === 'object' ? mapped.apiUrl : mapped;
+      });
+    }
+    if (Array.isArray(resCopy.installationPhotos)) {
+      resCopy.installationPhotos = resCopy.installationPhotos.map(p => {
+        const mapped = normalizeResPhoto(p);
+        return typeof mapped === 'object' ? mapped.apiUrl : mapped;
+      });
+    }
+    cleanReport.residentialInstallation = resCopy;
+  }
+  await validateResidentialUniqueFields(env, { ...rec, technicianReport: cleanReport });
+  rec.unresolvable = Boolean(computeWorkOrderUnresolvableFlag(rec));
+  delete rec.technicianReport;
+  await upsertWorkOrder(env,rec);
+  await run(env, `INSERT INTO work_order_reports(id,work_order_id,result,solution,material_used,reason,completed_by,completed_by_name_legacy,completed_at,evidence_photo_legacy,raw_json) VALUES(?,?,?,?,?,?,?,?,?,NULL,?)
+    ON CONFLICT(work_order_id) DO UPDATE SET result=excluded.result,solution=excluded.solution,material_used=excluded.material_used,reason=excluded.reason,completed_by=excluded.completed_by,completed_by_name_legacy=excluded.completed_by_name_legacy,completed_at=excluded.completed_at,evidence_photo_legacy=NULL,raw_json=excluded.raw_json`, [reportId,rec.id,text(report.result),text(report.solution),text(report.materialUsed),text(report.reason),completedUserId,text(report.completedByName),report.completedAt??null,JSON.stringify(cleanReport)]);
   await run(env,'DELETE FROM work_order_evidence WHERE work_order_id=?',[rec.id]);
   const stmts=[];
   for (let i=0;i<photos.length;i++) {
@@ -2801,7 +3412,20 @@ export async function upsertWorkOrderReport(env,incomingWorkOrder) {
         stmts.push(env.DB.prepare('INSERT OR REPLACE INTO work_order_evidence(id,work_order_id,report_id,evidence_type,storage_type,storage_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(old.id,rec.id,reportId,'photo',old.storage_type,old.storage_key,validOldCreatedBy,old.created_at));
       }
     } else if (/^data:image\//i.test(photo)) {
-      stmts.push(env.DB.prepare('INSERT INTO work_order_evidence(id,work_order_id,report_id,evidence_type,storage_type,storage_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(generatedId('we'),rec.id,reportId,'photo','inline_data_url',photo,completedUserId,report.completedAt||new Date().toISOString()));
+      const mapped = storedDataUrlMap.get(photo);
+      const evId = mapped ? mapped.evId : generatedId('we');
+      let storageType = 'inline_data_url';
+      let storageKey = photo;
+      if (env.EVIDENCE_BUCKET && typeof env.EVIDENCE_BUCKET.put === 'function') {
+        const decoded = decodeDataUrlImage(photo);
+        if (decoded) {
+          const objectKey = `evidence/${rec.id}/${evId}.${decoded.ext}`;
+          await env.EVIDENCE_BUCKET.put(objectKey, decoded.bytes, { httpMetadata: { contentType: decoded.contentType } });
+          storageType = 'r2';
+          storageKey = objectKey;
+        }
+      }
+      stmts.push(env.DB.prepare('INSERT INTO work_order_evidence(id,work_order_id,report_id,evidence_type,storage_type,storage_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(evId,rec.id,reportId,'photo',storageType,storageKey,completedUserId,report.completedAt||new Date().toISOString()));
     }
   }
   if (stmts.length) await batchChunks(env,stmts,20);
@@ -3104,6 +3728,443 @@ export async function findLoginUser(env,username,password) {
     uiAccent: sanitizeUiAccent(row.ui_accent),
     uiFontScale: sanitizeUiFontScale(row.ui_font_scale)
   };
+}
+
+export async function getUserNotifications(env, userId) {
+  const uid = nullableText(userId);
+  if (!uid) return [];
+  try {
+    const rows = await all(
+      env,
+      `SELECT id, order_id, title, message, notif_type, read_at, created_at
+       FROM user_notifications
+       WHERE user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [uid]
+    );
+    return rows.map(row => ({
+      id: row.id,
+      orderId: row.order_id || '',
+      title: row.title || '',
+      message: row.message || '',
+      type: row.notif_type || 'info',
+      read: Boolean(row.read_at),
+      readAt: row.read_at || '',
+      createdAt: row.created_at
+    }));
+  } catch (e) {
+    if (/no such table:\s*user_notifications/i.test(String(e?.message || e))) return [];
+    throw e;
+  }
+}
+
+export async function saveUserNotifications(env, userId, incoming) {
+  const uid = nullableText(userId);
+  if (!uid) return [];
+  const items = Array.isArray(incoming) ? incoming.slice(0, 30) : (incoming && typeof incoming === 'object' ? [incoming] : []);
+  if (!items.length) return getUserNotifications(env, uid);
+  const stmts = [];
+  for (const item of items) {
+    const id = nullableText(item?.id) || generatedId('ntf');
+    const createdAt = text(item?.createdAt) || new Date().toISOString();
+    const readAt = item?.read ? (text(item?.readAt) || createdAt) : (nullableText(item?.readAt));
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO user_notifications(id, user_id, order_id, title, message, notif_type, read_at, created_at)
+         VALUES(?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET
+           read_at = COALESCE(user_notifications.read_at, excluded.read_at),
+           title = COALESCE(NULLIF(excluded.title, ''), user_notifications.title),
+           message = COALESCE(NULLIF(excluded.message, ''), user_notifications.message)`
+      ).bind(
+        id,
+        uid,
+        nullableText(item?.orderId),
+        text(item?.title).slice(0, 180),
+        text(item?.message).slice(0, 500),
+        text(item?.type, 'info').slice(0, 60),
+        readAt,
+        createdAt
+      )
+    );
+  }
+  if (stmts.length) await batchChunks(env, stmts, 25);
+  await run(
+    env,
+    `DELETE FROM user_notifications
+     WHERE user_id = ? AND id NOT IN (
+       SELECT id FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 120
+     )`,
+    [uid, uid]
+  ).catch(() => {});
+  return getUserNotifications(env, uid);
+}
+
+export async function markUserNotificationsRead(env, userId, { ids = [], orderId = '', all: markAll = false } = {}) {
+  const uid = nullableText(userId);
+  if (!uid) return { ok: true };
+  const now = new Date().toISOString();
+  if (markAll) {
+    await run(env, 'UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND read_at IS NULL', [now, uid]);
+    return { ok: true, time: now };
+  }
+  const cleanOrderId = nullableText(orderId);
+  if (cleanOrderId) {
+    await run(env, 'UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND order_id = ? AND read_at IS NULL', [now, uid, cleanOrderId]);
+  }
+  const cleanIds = Array.isArray(ids) ? ids.map(v => nullableText(v)).filter(Boolean) : [];
+  if (cleanIds.length) {
+    for (const chunk of chunkValues(cleanIds)) {
+      const ph = chunk.map(() => '?').join(',');
+      await run(env, `UPDATE user_notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ? AND id IN (${ph}) AND read_at IS NULL`, [now, uid, ...chunk]);
+    }
+  }
+  return { ok: true, time: now };
+}
+
+export async function isSessionUserActive(env, userId) {
+  const uid = nullableText(userId);
+  if (!uid || !env?.DB) return false;
+  try {
+    const row = await first(env, 'SELECT active, status, deleted_at FROM users WHERE id = ?', [uid]);
+    if (!row || row.deleted_at) return false;
+    if (Number(row.active) === 0) return false;
+    if (String(row.status || 'activo').trim().toLowerCase() === 'inactivo') return false;
+    return true;
+  } catch (_) {
+    return true;
+  }
+}
+
+export async function createPasswordResetRequest(env, username, note = '') {
+  const cleanUser = text(username).trim().replace(/^@+/, '').toLowerCase();
+  if (!cleanUser) {
+    const err = new Error('Debes indicar tu nombre de usuario.');
+    err.status = 400;
+    err.type = 'DATOS_INVALIDOS';
+    throw err;
+  }
+  const target = await first(
+    env,
+    'SELECT u.id, u.name, u.username, r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE lower(u.username)=? AND u.deleted_at IS NULL',
+    [cleanUser]
+  );
+  if (!target) return { ok: true, delivered: false };
+  const now = new Date().toISOString();
+  const cleanNote = text(note).slice(0, 220);
+  const admins = await all(
+    env,
+    "SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.deleted_at IS NULL AND COALESCE(u.active,1)=1 AND lower(COALESCE(u.status,'activo'))='activo' AND r.code IN ('administrador','admin')"
+  );
+  for (const adm of admins) {
+    await saveUserNotifications(env, adm.id, [{
+      id: `pwreset-${target.id}-${Date.now().toString(36)}`,
+      title: `Restablecer contraseña: @${target.username}`,
+      message: `${target.name || target.username} (${target.role_code}) solicitó apoyo para restablecer su contraseña.${cleanNote ? ` Nota: ${cleanNote}` : ''} Ve a Usuarios para asignarle una nueva.`,
+      type: 'password_reset',
+      read: false,
+      createdAt: now
+    }]).catch(() => {});
+  }
+  await upsertAudit(env, {
+    id: `au-pwr-${generatedId('r')}`,
+    action: 'solicitó restablecimiento de contraseña',
+    at: now,
+    byId: target.id,
+    byName: target.name || target.username,
+    byUsername: target.username,
+    byRole: target.role_code,
+    targetId: target.id,
+    targetName: target.name || target.username,
+    targetType: 'usuario'
+  }).catch(() => {});
+  return { ok: true, delivered: true };
+}
+
+export async function listTrashItems(env) {
+  const [eqRows, nodeRows, woRows, userRows, matRows] = await Promise.all([
+    all(env, "SELECT id, name, type, deleted_at FROM equipment WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 80").catch(() => []),
+    all(env, "SELECT id, node_code, town, deleted_at FROM nodes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 80").catch(() => []),
+    all(env, "SELECT id, title, client_name, category, detail_kind, deleted_at FROM work_orders WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 120").catch(() => []),
+    all(env, "SELECT id, name, username, legacy_role, deleted_at FROM users WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 80").catch(() => []),
+    all(env, "SELECT id, name, unit, deleted_at FROM materials WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 80").catch(() => [])
+  ]);
+  const items = [];
+  eqRows.forEach(r => items.push({ listKey: 'equipment', kindLabel: 'Antena', id: r.id, title: r.name || r.id, subtitle: r.type || 'Antena', deletedAt: r.deleted_at }));
+  nodeRows.forEach(r => items.push({ listKey: 'nodes', kindLabel: 'Pueblo', id: r.id, title: [r.node_code, r.town].filter(Boolean).join(' · ') || r.id, subtitle: 'Pueblo / Nodo', deletedAt: r.deleted_at }));
+  woRows.forEach(r => items.push({
+    listKey: 'workOrders',
+    kindLabel: r.detail_kind === 'network' ? 'Detalle de red' : (r.detail_kind === 'residential' ? 'Residencial' : 'Detalle físico'),
+    id: r.id,
+    title: r.client_name || r.title || r.id,
+    subtitle: `${workOrderFolio(r)} · ${r.title || r.category || ''}`.trim(),
+    deletedAt: r.deleted_at
+  }));
+  userRows.forEach(r => items.push({ listKey: 'users', kindLabel: 'Usuario', id: r.id, title: r.name || r.username || r.id, subtitle: `@${String(r.username || '').replace(/^@+/, '')} · ${r.legacy_role || ''}`, deletedAt: r.deleted_at }));
+  matRows.forEach(r => items.push({ listKey: 'materials', kindLabel: 'Material', id: r.id, title: r.name || r.id, subtitle: r.unit || 'Inventario', deletedAt: r.deleted_at }));
+  return items.sort((a, b) => String(b.deletedAt || '').localeCompare(String(a.deletedAt || '')));
+}
+
+export async function restoreTrashItem(env, listKey, id, actor = null) {
+  const tableMap = { equipment: 'equipment', nodes: 'nodes', workOrders: 'work_orders', users: 'users', materials: 'materials' };
+  const table = tableMap[String(listKey || '').trim()];
+  const cleanId = nullableText(id);
+  if (!table || !cleanId) {
+    const err = new Error('Registro inválido para restaurar.');
+    err.status = 400;
+    throw err;
+  }
+  if (table === 'users') {
+    const userRow = await first(env, 'SELECT id, name, username FROM users WHERE id = ?', [cleanId]);
+    if (!userRow) throw new Error('Usuario no encontrado en papelera.');
+    const conflict = await first(env, 'SELECT id FROM users WHERE lower(username)=lower(?) AND id<>? AND deleted_at IS NULL', [userRow.username, cleanId]);
+    if (conflict) {
+      const err = new Error(`Ya existe un usuario activo con el nombre @${userRow.username}.`);
+      err.status = 400;
+      err.type = 'DATOS_INVALIDOS';
+      throw err;
+    }
+    await run(env, "UPDATE users SET deleted_at=NULL, active=1, status='activo', updated_at=? WHERE id=?", [new Date().toISOString(), cleanId]);
+    await run(env, 'UPDATE technicians SET deleted_at=NULL WHERE user_id=?', [cleanId]).catch(() => {});
+  } else if (table === 'equipment') {
+    await run(env, 'UPDATE equipment SET deleted_at=NULL, purged_at=NULL, updated_at=? WHERE id=?', [new Date().toISOString(), cleanId]);
+  } else if (table === 'work_orders') {
+    await run(env, 'UPDATE work_orders SET deleted_at=NULL, deleted_by=NULL, updated_at=? WHERE id=?', [new Date().toISOString(), cleanId]);
+  } else {
+    await run(env, `UPDATE ${table} SET deleted_at=NULL WHERE id=?`, [cleanId]);
+  }
+  const now = await touchSync(env);
+  await upsertAudit(env, {
+    id: `au-rest-${generatedId('r')}`,
+    action: 'restauró desde papelera',
+    at: now,
+    byId: actor?.id || '',
+    byName: actor?.name || actor?.username || 'Administrador',
+    byUsername: actor?.username || '',
+    byRole: actor?.role || 'administrador',
+    targetId: cleanId,
+    targetName: cleanId,
+    targetType: listKey
+  }).catch(() => {});
+  return { ok: true, time: now, listKey, id: cleanId };
+}
+
+export async function checkPersistentRateLimit(env, rateKey, windowMs = 5 * 60 * 1000, maxAttempts = 15, now = Date.now()) {
+  if (!env?.DB || !rateKey) return null;
+  try {
+    const row = await first(env, 'SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ? LIMIT 1', [rateKey]);
+    if (!row) return { limited: false, retryAfter: 0 };
+    const start = Number(row.window_start) || 0;
+    const attempts = Number(row.attempts) || 0;
+    if (now - start >= windowMs) {
+      await run(env, 'DELETE FROM login_rate_limits WHERE rate_key = ?', [rateKey]).catch(() => {});
+      return { limited: false, retryAfter: 0 };
+    }
+    if (attempts >= maxAttempts) {
+      return { limited: true, retryAfter: Math.max(1, Math.ceil((windowMs - (now - start)) / 1000)) };
+    }
+    return { limited: false, retryAfter: 0 };
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function recordPersistentRateLimitAttempt(env, rateKey, windowMs = 5 * 60 * 1000, now = Date.now()) {
+  if (!env?.DB || !rateKey) return false;
+  try {
+    const nowIso = new Date(now).toISOString();
+    const row = await first(env, 'SELECT attempts, window_start FROM login_rate_limits WHERE rate_key = ? LIMIT 1', [rateKey]);
+    const start = Number(row?.window_start) || 0;
+    if (!row || now - start >= windowMs) {
+      await run(
+        env,
+        `INSERT INTO login_rate_limits(rate_key, attempts, window_start, updated_at) VALUES(?,1,?,?)
+         ON CONFLICT(rate_key) DO UPDATE SET attempts=1, window_start=excluded.window_start, updated_at=excluded.updated_at`,
+        [rateKey, now, nowIso]
+      );
+    } else {
+      await run(
+        env,
+        'UPDATE login_rate_limits SET attempts = attempts + 1, updated_at = ? WHERE rate_key = ?',
+        [nowIso, rateKey]
+      );
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function clearPersistentRateLimit(env, rateKey) {
+  if (!env?.DB || !rateKey) return;
+  await run(env, 'DELETE FROM login_rate_limits WHERE rate_key = ?', [rateKey]).catch(() => {});
+}
+
+export async function savePushSubscription(env, userId, subscription, userAgent = '') {
+  const uid = nullableText(userId);
+  const endpoint = text(subscription?.endpoint).trim();
+  const p256dh = text(subscription?.keys?.p256dh || subscription?.p256dh).trim();
+  const auth = text(subscription?.keys?.auth || subscription?.auth).trim();
+  if (!uid || !endpoint || !p256dh || !auth) {
+    const err = new Error('Suscripción push incompleta.');
+    err.status = 400;
+    err.type = 'DATOS_INVALIDOS';
+    throw err;
+  }
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(endpoint);
+  } catch {
+    parsedUrl = null;
+  }
+  if (!parsedUrl || parsedUrl.protocol !== 'https:') {
+    const err = new Error('Endpoint push inválido (se requiere HTTPS).');
+    err.status = 400;
+    err.type = 'DATOS_INVALIDOS';
+    throw err;
+  }
+  const now = new Date().toISOString();
+  const subId = generatedId('psub');
+  await run(
+    env,
+    `INSERT INTO push_subscriptions(id, user_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+     VALUES(?,?,?,?,?,?,?,?)
+     ON CONFLICT(endpoint) DO UPDATE SET
+       user_id=excluded.user_id,
+       p256dh=excluded.p256dh,
+       auth=excluded.auth,
+       user_agent=excluded.user_agent,
+       updated_at=excluded.updated_at`,
+    [subId, uid, endpoint, p256dh, auth, text(userAgent).slice(0, 240), now, now]
+  );
+  return { ok: true, endpoint, userId: uid };
+}
+
+export async function deletePushSubscription(env, userId, endpoint) {
+  const uid = nullableText(userId);
+  const ep = text(endpoint).trim();
+  if (!uid || !ep) return { ok: true, deleted: 0 };
+  await run(env, 'DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', [uid, ep]);
+  return { ok: true, endpoint: ep };
+}
+
+export async function getUserPushSubscriptions(env, userId) {
+  const uid = nullableText(userId);
+  if (!uid || !env?.DB) return [];
+  return all(env, 'SELECT id, user_id, endpoint, p256dh, auth, created_at, updated_at FROM push_subscriptions WHERE user_id = ?', [uid]).catch(() => []);
+}
+
+export async function dispatchWebPushForUser(env, userId, payload = {}, sender = null) {
+  const publicKey = text(env?.VAPID_PUBLIC_KEY).trim();
+  const privateKey = text(env?.VAPID_PRIVATE_KEY).trim();
+  if (!publicKey || !privateKey) return { ok: true, sent: 0, skipped: 'vapid_not_configured' };
+  const subs = await getUserPushSubscriptions(env, userId);
+  if (!subs.length) return { ok: true, sent: 0 };
+  let sendFn = typeof sender === 'function' ? sender : null;
+  if (!sendFn) {
+    const mod = await import('./web-push-crypto.js');
+    sendFn = mod.sendEncryptedWebPush;
+  }
+  const subject = text(env?.VAPID_SUBJECT || 'mailto:soporte@wifimex.local').trim();
+  let sent = 0;
+  for (const sub of subs) {
+    try {
+      const result = await sendFn(sub, payload, { publicKey, privateKey, subject });
+      if (result.ok) sent += 1;
+      if (result.gone) {
+        await run(env, 'DELETE FROM push_subscriptions WHERE id = ?', [sub.id]).catch(() => {});
+      }
+    } catch (_) {
+      // No interrumpir otras entregas si un endpoint falla
+    }
+  }
+  return { ok: true, sent };
+}
+
+export async function exportDatabaseBackup(env) {
+  const usersMap = await getUserMap(env);
+  const ctx = { users: usersMap, audit: new Map() };
+  const [equipment, nodes, routes, workOrders, materials, materialMovements, rawUsers, technicians, deletionRequests, auditLog, weekPlan, prepChecked, syncMeta] = await Promise.all([
+    loadEquipment(env, ctx),
+    loadNodes(env, ctx),
+    loadRoutes(env),
+    loadWorkOrders(env, ctx, { windowed: '1', limit: '5000', dashboardLite: '1' }),
+    loadMaterials(env),
+    loadAllMaterialMovements(env),
+    loadUsers(env),
+    loadTechnicians(env),
+    loadDeletionRequests(env),
+    loadAudit(env, { limit: '100', offset: '0' }),
+    loadWeekPlan(env),
+    getAppSetting(env, 'prepChecked', {}),
+    getSyncMeta(env)
+  ]);
+  const users = (Array.isArray(rawUsers) ? rawUsers : []).map(u => {
+    const clean = { ...u };
+    delete clean.password;
+    delete clean.passwordHash;
+    delete clean.passwordLegacy;
+    delete clean.password_hash;
+    delete clean.password_legacy;
+    return clean;
+  });
+  return {
+    schemaVersion: 'v4',
+    exportedAt: new Date().toISOString(),
+    counts: {
+      equipment: equipment.length,
+      nodes: nodes.length,
+      routes: routes.length,
+      workOrders: workOrders.length,
+      materials: materials.length,
+      materialMovements: materialMovements.length,
+      users: users.length,
+      technicians: technicians.length
+    },
+    data: {
+      equipment,
+      nodes,
+      routes,
+      workOrders,
+      materials,
+      materialMovements,
+      users,
+      technicians,
+      deletionRequests,
+      auditLog,
+      weekPlan,
+      prepChecked,
+      syncMeta
+    }
+  };
+}
+
+export async function migrateEvidenceToR2Batch(env, { limit = 50 } = {}) {
+  if (!env?.EVIDENCE_BUCKET || typeof env.EVIDENCE_BUCKET.put !== 'function') {
+    const err = new Error('El bucket R2 EVIDENCE_BUCKET no está configurado en el Worker. Crea el bucket en Cloudflare y habilita r2_buckets en wrangler.jsonc.');
+    err.status = 400;
+    err.type = 'CONFIGURACION';
+    err.code = 'R2_BUCKET_NOT_CONFIGURED';
+    throw err;
+  }
+  const maxBatch = Math.max(1, Math.min(200, Number(limit) || 50));
+  const rows = await all(
+    env,
+    "SELECT id, work_order_id, storage_key FROM work_order_evidence WHERE storage_type = 'inline_data_url' ORDER BY created_at ASC LIMIT ?",
+    [maxBatch]
+  );
+  let migrated = 0;
+  for (const row of rows) {
+    const decoded = decodeDataUrlImage(row.storage_key);
+    if (!decoded) continue;
+    const objectKey = `evidence/${row.work_order_id}/${row.id}.${decoded.ext}`;
+    await env.EVIDENCE_BUCKET.put(objectKey, decoded.bytes, { httpMetadata: { contentType: decoded.contentType } });
+    await run(env, "UPDATE work_order_evidence SET storage_type = 'r2', storage_key = ? WHERE id = ?", [objectKey, row.id]);
+    migrated += 1;
+  }
+  const remRow = await first(env, "SELECT COUNT(*) AS c FROM work_order_evidence WHERE storage_type = 'inline_data_url'");
+  return { ok: true, migrated, remainingInline: Number(remRow?.c) || 0 };
 }
 
 export { LIST_KEYS };

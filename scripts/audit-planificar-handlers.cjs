@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '../public');
-const files = ['assets/js/api.js', 'assets/js/common.js', 'assets/js/preset-routes.js', 'assets/js/planificar.js'];
+const files = ['assets/js/api.js', 'assets/js/common.js', 'assets/js/preset-routes.js', 'assets/js/planificar.js', 'assets/js/planificar-plans.js', 'assets/js/planificar-maps-modals.js'];
 const html = fs.readFileSync(path.join(root, 'planificar.html'), 'utf8');
 const sources = files.map(f => fs.readFileSync(path.join(root, f), 'utf8'));
 const all = sources.join('\n');

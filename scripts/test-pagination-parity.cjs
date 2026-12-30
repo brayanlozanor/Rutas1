@@ -6,7 +6,7 @@ console.log('--- TEST: Pagination Format from Image, Always Visible & Physical S
 
 const antenasJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/antenas.js'), 'utf8');
 const nodosJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/nodos.js'), 'utf8');
-const ordenesJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordenesHtml = fs.readFileSync(path.join(__dirname, '../public/ordenes.html'), 'utf8');
 const invPagCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/inventory-pagination.css'), 'utf8');
 const ordersDesignCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/orders-design-v2.css'), 'utf8');

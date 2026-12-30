@@ -5,7 +5,7 @@ const assert = require('assert');
 console.log('=== TEST SUITE: DETAIL CLIENT PHONE, UNDEFINED PURGE & MOBILE NAV FIXES ===');
 
 // 1. Verify planificar.js contains client phone line under client name
-const planificarJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 assert.ok(planificarJs.includes('detail-client-phone-line'), 'planificar.js must contain .detail-client-phone-line');
 assert.ok(planificarJs.includes('tech-inline-detail-phone'), 'planificar.js must contain .tech-inline-detail-phone');
@@ -18,15 +18,8 @@ assert.ok(doneClientLineIdx > 0, 'completedSummary must check hasClient and rend
 const phoneLineAfterClient = planificarJs.indexOf('${clientPhoneHtml}', doneClientLineIdx);
 assert.ok(phoneLineAfterClient > doneClientLineIdx, '${clientPhoneHtml} must appear right after detail-client-line');
 
-// 2. Verify tecnico-ruta.js contains client phone line under client name
-const tecnicoRutaJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'tecnico-ruta.js'), 'utf8');
-
-assert.ok(tecnicoRutaJs.includes('detail-client-phone-line'), 'tecnico-ruta.js must contain .detail-client-phone-line');
-assert.ok(tecnicoRutaJs.includes('techClientPhone'), 'tecnico-ruta.js must compute techClientPhone');
-
-// 3. Verify getVisibleStopNotes sanitizes "undefined" in notes
+// 2. Verify getVisibleStopNotes sanitizes "undefined" in notes
 assert.ok(planificarJs.includes('/undefined/i.test(note)'), 'planificar.js getVisibleStopNotes must check for undefined');
-assert.ok(tecnicoRutaJs.includes('/undefined/i.test(note)'), 'tecnico-ruta.js getVisibleTechStopNotes must check for undefined');
 
 // 4. Verify preset-routes.js never produces undefined cleanTown
 const presetRoutesJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'preset-routes.js'), 'utf8');

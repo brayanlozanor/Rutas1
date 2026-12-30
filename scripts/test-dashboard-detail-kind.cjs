@@ -175,6 +175,22 @@ assert.ok(soporteFilterTable.includes('Soporte (Oficina)'), 'Should show Soporte
 assert.ok(!soporteFilterTable.includes('Lalo'), 'Should not include field technician when filtered by Soporte');
 console.log('✓ Filter by __soporte__ in physical mode isolates Soporte (Oficina).');
 
+// Ensure at least one Atención a clientes completed physical order exists in mock state for filter test
+const hasAtencionUser = dbUsers.find(u => u.role === 'atencion_clientes' || u.role === 'atencion');
+if (hasAtencionUser && !dbOrders.some(o => (o.detail_kind === 'physical' || !o.detail_kind) && !['instalacion','nueva_instalacion','instalacion_nueva','antena_inalambrica_proposito','reubicacion_antena','reubicacion','resurtir_antena','surtir_antena','solicitud_respaldo','solicitud_de_respaldo','otro'].includes(String(o.category || '').toLowerCase()) && o.status === 'completada' && String(o.technicianReport?.completedBy || '') === String(hasAtencionUser.id))) {
+  dbOrders.push({
+    id: 'wo-synth-atencion-phys',
+    status: 'completada',
+    detail_kind: 'physical',
+    category: 'alineacion_antena',
+    created_at: '2026-11-15T12:00:00.000Z',
+    completed_at: '2026-11-15T12:00:00.000Z',
+    updated_at: '2026-11-15T12:00:00.000Z',
+    updated_by: hasAtencionUser.id,
+    technicianReport: { completedBy: hasAtencionUser.id, completedByName: hasAtencionUser.name, completedAt: '2026-11-15T12:00:00.000Z' },
+    followUps: []
+  });
+}
 // Filter by Atención a clientes (Oficina)
 document.getElementById('dashboard-tech').value = '__atencion__';
 window.renderAdminDashboard();

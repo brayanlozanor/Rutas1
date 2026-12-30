@@ -16,6 +16,8 @@ function createMockElement(tag, id = '', className = '') {
     },
     dataset: {},
     children: [],
+    options: [],
+    selectedIndex: 0,
     attributes: {},
     _innerHTML: '',
     get innerHTML() { return this._innerHTML; },
@@ -55,7 +57,9 @@ function createMockElement(tag, id = '', className = '') {
     removeEventListener() {},
     appendChild(child) { this.children.push(child); return child; },
     insertBefore(child) { this.children.push(child); return child; },
+    replaceChildren(...nodes) { this.children = nodes; },
     remove() {},
+    insertAdjacentElement(pos, el) { this.children.push(el); return el; },
     insertAdjacentHTML(pos, html) { this._innerHTML += html; }
   };
   return el;
@@ -136,13 +140,15 @@ try {
   const commonCode = fs.readFileSync(path.join(__dirname, '../public/assets/js/common.js'), 'utf8');
   eval(commonCode);
   console.log('✓ common.js loaded');
-  const ordenesCode = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+  const ordenesCode = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
   eval(ordenesCode);
   console.log('✓ ordenes.js loaded');
 
   console.log('Calling initOrdenesPage()...');
   initOrdenesPage();
   console.log('✓ initOrdenesPage executed without error');
+  process.exit(0);
 } catch (e) {
   console.error('CRASH in test:', e);
+  process.exit(1);
 }

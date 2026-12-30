@@ -4,7 +4,7 @@ const assert = require('assert');
 console.log('Testing Modern Modal Design, Compact Evidence Strip, Concise Statuses & Unresolvable Flow...');
 
 const commonJs = fs.readFileSync('public/assets/js/common.js', 'utf8');
-const ordenesJs = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordenesHtml = fs.readFileSync('public/ordenes.html', 'utf8');
 const ordersDesignCss = fs.readFileSync('public/assets/css/orders-design-v2.css', 'utf8');
 
@@ -86,8 +86,7 @@ const styleCss = fs.readFileSync('public/assets/css/style.css', 'utf8');
 // 6. Visual Hierarchy & Non-Overlapping Notification Bell
 console.log('6. Checking visual hierarchy and non-overlapping notification bell...');
 assert(styleCss.includes('.floating-notification-bell .notification-bell-icon:before'), 'style.css must target notification-bell-icon:before');
-assert(styleCss.includes('content:"\\1F514"'), 'style.css must feature restored golden bell emoji icon');
-assert(styleCss.includes('.floating-notification-bell .notification-bell-icon svg'), 'style.css must target notification-bell-icon svg');
+assert(styleCss.includes('.floating-notification-bell .notification-bell-icon svg') && styleCss.includes('display:block!important'), 'style.css must render crisp SVG notification bell icon');
 assert(ordersDesignCss.includes('.order-place-main'), 'orders-design-v2.css must define .order-place-main');
 assert(ordersDesignCss.includes('.order-client-main'), 'orders-design-v2.css must define .order-client-main');
 assert(ordersDesignCss.includes('.order-detail-text'), 'orders-design-v2.css must define .order-detail-text');

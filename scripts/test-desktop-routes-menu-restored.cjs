@@ -6,7 +6,7 @@ console.log('=== TEST: Verificación de Menú de Rutas Restaurado en Planificar 
 
 const rootDir = path.resolve(__dirname, '..');
 const planificarHtml = fs.readFileSync(path.join(rootDir, 'public', 'planificar.html'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'js', 'planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(rootDir, 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planUiCss = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'css', 'plan-ui-v2.css'), 'utf8');
 
 // 1. Verificar la barra lateral .plan-sidebar en planificar.html
@@ -16,36 +16,28 @@ assert(sidebarIndex !== -1, '.plan-sidebar debe existir en planificar.html');
 const sidebarEndIndex = planificarHtml.indexOf('</aside>', sidebarIndex);
 const sidebarHtml = planificarHtml.slice(sidebarIndex, sidebarEndIndex);
 
-// Selector de Técnico visible
-assert(sidebarHtml.includes('id="plan-tech-label"') && !sidebarHtml.includes('id="plan-tech-label" style="display:none;"'), 'plan-tech-label debe estar visible');
+// Selectores de compatibilidad + menú interactivo de rutas visible
 assert(sidebarHtml.includes('id="plan-tech"'), 'plan-tech select debe existir');
-assert(!sidebarHtml.includes('id="plan-tech-field" style="display:none;"'), 'plan-tech-field no debe tener display:none');
-
-// Selector de Plan General visible
-assert(sidebarHtml.includes('id="general-plan-label"') || sidebarHtml.includes('Plan General'), 'Debe existir etiqueta "Plan General"');
 assert(sidebarHtml.includes('id="general-plan-select"'), 'general-plan-select select debe existir');
-assert(!sidebarHtml.includes('<div style="display:none;">\n                <select id="general-plan-select"'), 'general-plan-select no debe estar oculto en display:none');
-
-// Asignar este plan a técnico visible
-assert(sidebarHtml.includes('Asignar este plan a técnico'), 'Debe existir etiqueta "Asignar este plan a técnico"');
+assert(sidebarHtml.includes('id="plan-assign-menu-box"'), 'plan-assign-menu-box debe existir en .plan-sidebar');
 assert(sidebarHtml.includes('id="general-plan-assignee"'), 'general-plan-assignee select debe existir');
 assert(sidebarHtml.includes('id="general-plan-team-badges"'), 'general-plan-team-badges debe existir');
-assert(sidebarHtml.includes('plan-team-badges-row'), 'general-plan-team-badges debe tener clase plan-team-badges-row');
+assert(sidebarHtml.includes('id="plan-catalog-management-view"'), 'plan-catalog-management-view debe existir');
+assert(sidebarHtml.includes('id="plan-team-management-view"'), 'plan-team-management-view debe existir');
 
 // Botones de acción del plan (Nuevo, Duplicar, Eliminar)
 assert(sidebarHtml.includes('createGeneralPlan()'), 'Botón "Nuevo" debe invocar createGeneralPlan()');
 assert(sidebarHtml.includes('openDuplicateGeneralPlanModal()'), 'Botón "Duplicar" debe invocar openDuplicateGeneralPlanModal()');
 assert(sidebarHtml.includes('deleteGeneralPlan()'), 'Botón "Eliminar" debe invocar deleteGeneralPlan()');
 
-// Botones directos de Rutas Recomendadas y Eliminar planes pasados en la barra lateral
-assert(sidebarHtml.includes('openPresetRoutesModal()'), 'Botón "Rutas recomendadas" debe estar en la barra lateral');
-assert(sidebarHtml.includes('Rutas recomendadas'), 'Texto "Rutas recomendadas" debe estar presente');
-assert(sidebarHtml.includes('deletePastGeneralPlans()'), 'Botón "Eliminar planes pasados" debe estar en la barra lateral');
+// Botón de rutas recomendadas en barra superior y acciones de rutas en menú de planificación
+assert(planificarHtml.includes('openPresetRoutesModal()'), 'Botón "Rutas recomendadas" debe estar en planificar.html');
+assert(planificarHtml.includes('Rutas recomendadas'), 'Texto "Rutas recomendadas" debe estar presente');
 
 // Botones de ruta adicionales
-assert(sidebarHtml.includes('openPlanStopModal()'), 'Botón "Agregar parada" debe existir');
-assert(sidebarHtml.includes('openWeeklyRouteModal()'), 'Botón "Ver ruta semanal" debe existir');
-assert(sidebarHtml.includes('openAdminWeekPlanner()'), 'Botón "Organizar por semana" debe existir');
+assert(planificarHtml.includes('openPlanStopModal()'), 'Botón "Agregar parada" debe existir');
+assert(planificarHtml.includes('openWeeklyRouteModal()'), 'Botón "Ver ruta semanal" debe existir');
+assert(planificarHtml.includes('openAdminWeekPlanner()'), 'Botón "Organizar por semana" debe existir');
 
 console.log('✓ 1. Estructura HTML de la barra lateral de rutas verificada con éxito.');
 

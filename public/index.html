@@ -2,12 +2,45 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="refresh" content="0; url=login.html">
   <title>WiFiMex · Control de Red</title>
-  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20260724">
-  <script>try{document.documentElement.dataset.role=(JSON.parse(localStorage.getItem('user')||'{}').role||'').toLowerCase()}catch(e){}</script>
+  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20261229-v69">
+  <script>
+    (function () {
+      var targetForRole = function (role) {
+        var r = String(role || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return (r === 'tecnico' || r === 'tecnica') ? 'planificar.html' : 'dashboard.html';
+      };
+      try {
+        var rawUser = localStorage.getItem('user');
+        var token = localStorage.getItem('token');
+        var parsed = rawUser ? JSON.parse(rawUser) : null;
+        if (parsed && parsed.role) {
+          document.documentElement.dataset.role = String(parsed.role).toLowerCase();
+        }
+        if (token && parsed && parsed.username) {
+          fetch('/api/session?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' })
+            .then(function (res) { return res.ok ? res.json() : null; })
+            .then(function (data) {
+              if (data && data.ok && data.user) {
+                localStorage.setItem('user', JSON.stringify(data.user));
+                window.location.replace(targetForRole(data.user.role));
+              } else {
+                localStorage.removeItem('token');
+                window.location.replace('login.html');
+              }
+            })
+            .catch(function () {
+              window.location.replace(targetForRole(parsed.role));
+            });
+          return;
+        }
+      } catch (e) {}
+      window.location.replace('login.html');
+    })();
+  </script>
+  <noscript><meta http-equiv="refresh" content="0; url=login.html"></noscript>
 </head>
 <body>
-  <p>Redirigiendo a <a href="login.html">login</a>…</p>
+  <p>Redirigiendo…</p>
 </body>
 </html>

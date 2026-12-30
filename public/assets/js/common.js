@@ -8,9 +8,10 @@
 // ==========================================================================
 // INYECCIÓN AUTOMÁTICA DE THEME-PRO.CSS, PERFIL.JS Y PREFERENCIAS DESKTOP
 // ==========================================================================
-const NETOPS_THEME_PRO_VERSION = '20261125-theme-pro-v9';
+const NETOPS_THEME_PRO_VERSION = '20261229-v65';
 const NETOPS_PERFIL_JS_VERSION = '20261124-perfil-v3';
 const NETOPS_UI_PREFS_PREFIX = 'netops_user_ui_prefs_v1:';
+const NETOPS_BOOT_UI_PREFS_KEY = 'netops_boot_ui_prefs_v1';
 const NETOPS_DEFAULT_ACCENT = '#0b6ef3';
 const NETOPS_FONT_SCALE_MAP = { sm: 0.9, md: 1, lg: 1.12, xl: 1.24 };
 
@@ -116,6 +117,7 @@ function resetUserDesktopPrefs(userIdOverride = '') {
     if (!userId || typeof localStorage === 'undefined') return;
     try {
         localStorage.removeItem(NETOPS_UI_PREFS_PREFIX + userId);
+        localStorage.removeItem(NETOPS_BOOT_UI_PREFS_KEY);
     } catch (e) {}
 }
 
@@ -161,22 +163,43 @@ function applyUserDesktopPreferences(overridePrefs = null) {
     } else {
         delete root.dataset.hasCustomAccent;
     }
-    root.style.setProperty('--accent', prefs.accent);
-    root.style.setProperty('--accent-strong', strong);
-    root.style.setProperty('--accent-darker', darker);
-    root.style.setProperty('--accent-light', light);
-    root.style.setProperty('--accent-lighter', lighter);
-    root.style.setProperty('--accent-surface', surface);
-    root.style.setProperty('--accent-bg', bg);
-    root.style.setProperty('--accent-border', border);
-    root.style.setProperty('--accent-border-strong', borderStrong);
-    root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.11)`);
-    root.style.setProperty('--accent-soft-strong', `rgba(${r}, ${g}, ${b}, 0.19)`);
-    root.style.setProperty('--accent-ring', `rgba(${r}, ${g}, ${b}, 0.26)`);
-    root.style.setProperty('--accent-rgb', `${r}, ${g}, ${b}`);
-    root.style.setProperty('--accent-gradient', `linear-gradient(135deg, ${light} 0%, ${prefs.accent} 52%, ${strong} 100%)`);
-    root.style.setProperty('--accent-gradient-deep', `linear-gradient(120deg, ${strong} 0%, ${darker} 55%, ${prefs.accent} 100%)`);
-    root.style.setProperty('--app-font-scale', String(scaleNum));
+    const computedVars = {
+        '--accent': prefs.accent,
+        '--accent-strong': strong,
+        '--accent-darker': darker,
+        '--accent-light': light,
+        '--accent-lighter': lighter,
+        '--accent-surface': surface,
+        '--accent-bg': bg,
+        '--accent-border': border,
+        '--accent-border-strong': borderStrong,
+        '--accent-soft': `rgba(${r}, ${g}, ${b}, 0.11)`,
+        '--accent-soft-strong': `rgba(${r}, ${g}, ${b}, 0.19)`,
+        '--accent-ring': `rgba(${r}, ${g}, ${b}, 0.26)`,
+        '--accent-rgb': `${r}, ${g}, ${b}`,
+        '--accent-gradient': `linear-gradient(135deg, ${light} 0%, ${prefs.accent} 52%, ${strong} 100%)`,
+        '--accent-gradient-deep': `linear-gradient(120deg, ${strong} 0%, ${darker} 55%, ${prefs.accent} 100%)`,
+        '--app-font-scale': String(scaleNum)
+    };
+    Object.entries(computedVars).forEach(([prop, val]) => {
+        root.style.setProperty(prop, val);
+    });
+    try {
+        const user = typeof getCurrentUser === 'function' ? getCurrentUser() : {};
+        const uid = String(user?.id || user?.username || '').trim();
+        if (uid && typeof localStorage !== 'undefined') {
+            if (prefs.accent !== NETOPS_DEFAULT_ACCENT || prefs.fontScale !== 'md') {
+                localStorage.setItem(NETOPS_BOOT_UI_PREFS_KEY, JSON.stringify({
+                    uid,
+                    accent: prefs.accent,
+                    fontScale: prefs.fontScale,
+                    vars: computedVars
+                }));
+            } else {
+                localStorage.removeItem(NETOPS_BOOT_UI_PREFS_KEY);
+            }
+        }
+    } catch (_) {}
     try {
         window.dispatchEvent(new CustomEvent('netops:themechange', { detail: { accent: prefs.accent, fontScale: prefs.fontScale } }));
     } catch (_) {}
@@ -502,6 +525,7 @@ async function confirmLogout() {
     } finally {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
+        localStorage.removeItem(NETOPS_BOOT_UI_PREFS_KEY);
         window.location.href = 'login.html';
     }
 }
@@ -639,6 +663,65 @@ function CM(id) {
 let adminDetailCompletionContext = null;
 let adminDetailCompletionPhotos = [];
 
+function adminCompletionTechnicians(directory = state) {
+    const users = (directory.users || []).filter(user => !user.deletedAt && normalizeRole(user.role) === 'tecnico');
+    const choices = users.filter(user => user.active !== false).map(user => ({ id: user.id, name: user.name || user.username || '' }));
+    for (const tech of directory.technicians || []) {
+        const id = tech.userId || tech.id;
+        const name = tech.nombre || tech.name || '';
+        if (!id || !name || tech.deletedAt || tech.active === false || String(tech.estado || '').toLowerCase() === 'inactivo') continue;
+        if ((directory.users || []).some(user => user.id === id && (user.deletedAt || user.active === false || normalizeRole(user.role) !== 'tecnico'))) continue;
+        if (!choices.some(choice => choice.id === id || choice.name === name)) choices.push({ id, name });
+    }
+    return choices.filter(choice => choice.id && choice.name);
+}
+
+async function loadAdminCompletionTechnicians() {
+    const context = adminDetailCompletionContext;
+    if (!context?.physical || context.technicianLoading) return;
+    context.technicianLoading = true;
+    const select = document.getElementById('admin-completion-technician');
+    const retry = document.getElementById('admin-completion-technician-retry');
+    retry.hidden = true;
+    if (!context.technicians.length) {
+        select.innerHTML = '<option value="">Cargando técnicos…</option>';
+        select.disabled = true;
+    }
+    try {
+        const directory = { users: [], technicians: [] };
+        for (let offset = 0; ; offset += 100) {
+            const page = await fetchDataPage('people', { role: 'tecnico', offset, limit: 100 });
+            if (adminDetailCompletionContext !== context) return;
+            const users = Array.isArray(page.users) ? page.users : [];
+            directory.users.push(...users);
+            if (Array.isArray(page.technicians)) directory.technicians = page.technicians;
+            if (users.length < 100 || offset + users.length >= Number(page.total)) break;
+        }
+        const technicians = adminCompletionTechnicians(directory);
+        const previous = select.value;
+        const report = context.detail?.technicianReport || {};
+        const preferred = previous || report.completedBy || context.detail?.assignedUserId || '';
+        context.technicians = technicians;
+        select.innerHTML = `<option value="">${technicians.length ? 'Selecciona un técnico' : 'No hay técnicos disponibles'}</option>` + technicians.map(tech => `<option value="${escapeHtml(tech.id)}">${escapeHtml(tech.name)}</option>`).join('');
+        select.value = technicians.find(tech => tech.id === preferred || (!previous && tech.name === report.completedByName))?.id || '';
+        retry.hidden = technicians.length > 0;
+    } catch (error) {
+        if (adminDetailCompletionContext !== context) return;
+        if (!context.technicians.length) select.innerHTML = '<option value="">No se pudieron cargar los técnicos</option>';
+        retry.hidden = false;
+        notify('No se pudo cargar el catálogo de técnicos. Presiona Reintentar carga.', 'err');
+    } finally {
+        context.technicianLoading = false;
+        if (adminDetailCompletionContext === context) select.disabled = false;
+    }
+}
+
+function adminCompletionDateValue(value) {
+    const date = value ? new Date(value) : new Date();
+    if (!Number.isFinite(date.getTime())) return '';
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function ensureAdminDetailCompletionModal() {
     let modal = document.getElementById('admin-detail-completion-mo');
     if (modal) return modal;
@@ -650,6 +733,10 @@ function ensureAdminDetailCompletionModal() {
             <div class="admin-detail-completion-head">
                 <div><h2 id="admin-detail-completion-title">Completar detalle</h2><p id="admin-detail-completion-subtitle">Confirma cómo deseas cerrar esta orden.</p></div>
                 <button type="button" class="btn bgh" onclick="CM('admin-detail-completion-mo')" aria-label="Cerrar">×</button>
+            </div>
+            <div id="admin-completion-resolution" class="admin-completion-fields admin-completion-resolution" hidden>
+                <div class="fi"><label for="admin-completion-technician">Técnico que solucionó *</label><select id="admin-completion-technician" required></select><button type="button" id="admin-completion-technician-retry" class="btn bgh" hidden onclick="loadAdminCompletionTechnicians()">Reintentar carga</button></div>
+                <div class="fi"><label for="admin-completion-date">Fecha de solución *</label><input id="admin-completion-date" type="date" required></div>
             </div>
             <div id="admin-detail-completion-choice" class="admin-detail-completion-choice">
                 <div class="admin-completion-symbol">✓</div>
@@ -707,6 +794,17 @@ function openAdminDetailCompletion(detail, onComplete, options = {}) {
         ? getWorkOrderRequestedText(detail, 'Sin descripción registrada')
         : (detail?.description || detail?.title || detail?.desc || 'Sin descripción registrada');
     adminDetailCompletionContext = { detail, onComplete, options };
+    const physical = !['network', 'residential'].includes(detail?.detailKind) && !/_red$|^red_/.test(String(detail?.category || ''));
+    adminDetailCompletionContext.physical = physical;
+    const technicians = physical ? adminCompletionTechnicians() : [];
+    adminDetailCompletionContext.technicians = technicians;
+    document.getElementById('admin-completion-resolution').hidden = !physical;
+    const technicianSelect = document.getElementById('admin-completion-technician');
+    technicianSelect.disabled = false;
+    document.getElementById('admin-completion-technician-retry').hidden = true;
+    technicianSelect.innerHTML = '<option value="">Selecciona un técnico</option>' + technicians.map(tech => `<option value="${escapeHtml(tech.id)}">${escapeHtml(tech.name)}</option>`).join('');
+    technicianSelect.value = technicians.find(tech => tech.id === report.completedBy || tech.id === detail?.assignedUserId || tech.name === report.completedByName)?.id || '';
+    document.getElementById('admin-completion-date').value = report.resolutionDate || adminCompletionDateValue(report.completedAt || detail?.completedAt);
     adminDetailCompletionPhotos = options.freshEvidence ? [] : [...new Set([...(Array.isArray(report.evidencePhotos) ? report.evidencePhotos : []), report.evidencePhoto].filter(Boolean))].slice(0, 6);
     document.getElementById('admin-detail-completion-title').textContent = `Completar ${typeof getWorkOrderFolio === 'function' ? getWorkOrderFolio(detail) : 'detalle'}`;
     document.getElementById('admin-detail-completion-subtitle').textContent = options.subtitle || 'Confirma cómo deseas cerrar esta orden.';
@@ -728,6 +826,7 @@ function openAdminDetailCompletion(detail, onComplete, options = {}) {
     else showAdminDetailCompletionChoice();
     renderAdminDetailCompletionPhotos();
     OM(modal.id);
+    if (physical && typeof fetchDataPage === 'function') adminDetailCompletionContext.directoryPromise = loadAdminCompletionTechnicians();
 }
 
 function showAdminDetailCompletionChoice() {
@@ -897,6 +996,23 @@ async function finishAdminDetailCompletion(includeInformation) {
     const context = adminDetailCompletionContext;
     if (!context || typeof context.onComplete !== 'function') return CM('admin-detail-completion-mo');
     const options = context.options || {};
+    let resolution = null;
+    if (context.physical) {
+        const technician = context.technicians.find(tech => tech.id === document.getElementById('admin-completion-technician')?.value);
+        if (!technician) {
+            notify('Selecciona el técnico que solucionó el detalle.', 'err');
+            document.getElementById('admin-completion-technician')?.focus();
+            return;
+        }
+        const date = document.getElementById('admin-completion-date')?.value || '';
+        const timestamp = new Date(`${date}T00:00:00`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp.getTime()) || adminCompletionDateValue(timestamp) !== date) {
+            notify('Selecciona una fecha de solución válida.', 'err');
+            document.getElementById('admin-completion-date')?.focus();
+            return;
+        }
+        resolution = { technician, date, completedAt: timestamp.toISOString() };
+    }
     if (options.forceInformation && !includeInformation) {
         showAdminDetailCompletionForm();
         return;
@@ -940,6 +1056,15 @@ async function finishAdminDetailCompletion(includeInformation) {
             completedByName: actor.name || actor.username || ''
         }
     } : { withInformation: false };
+    if (resolution) {
+        result.completedAt = resolution.completedAt;
+        result.technicianReport = {
+            ...(context.detail?.technicianReport || {}), ...(result.technicianReport || {}),
+            result: 'terminado', completedBy: resolution.technician.id, completedByName: resolution.technician.name,
+            completedAt: resolution.completedAt, resolutionDate: resolution.date,
+            recordedBy: actor.id || '', recordedByName: actor.name || actor.username || '', recordedAt: now
+        };
+    }
     try {
         const saved = await context.onComplete(result);
         if (saved === false) return;
@@ -976,8 +1101,8 @@ function ensureEvidenceModal() {
             <header class="evidence-viewer-head">
                 <span class="evidence-viewer-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m5 17 4-4 3 3 3-4 4 5"/></svg></span>
                 <div>
-                    <h2 id="evidence-viewer-title">Visualizador de evidencia</h2>
-                    <p id="evidence-viewer-subtitle">Arrastra para desplazarte sobre la imagen · Rueda o controles para zoom</p>
+                    <h2 id="evidence-viewer-title">Visualizador de evidencia <span id="evidence-viewer-caption-badge" class="evidence-viewer-caption-pill"></span></h2>
+                    <p id="evidence-viewer-subtitle">Arrastra para desplazarte sobre la imagen · Rueda, doble clic o flechas de teclado</p>
                 </div>
                 <button type="button" class="evidence-viewer-close" onclick="closeEvidenceViewer()"><span>Cerrar</span><b aria-hidden="true">×</b></button>
             </header>
@@ -1073,13 +1198,25 @@ function ensureEvidenceModal() {
     return modal;
 }
 
+function _normalizeEvidenceEntry(entry) {
+    if (!entry) return null;
+    if (typeof entry === 'string') return { src: entry, label: '' };
+    if (typeof entry === 'object' && entry.src) {
+        return { src: String(entry.src), label: String(entry.label || entry.caption || '') };
+    }
+    return null;
+}
+
 function updateEvidenceViewer() {
     const img = document.getElementById('evidence-viewer-img');
+    const currentItem = _normalizeEvidenceEntry(evidenceGallery[evidenceGalleryIndex]) || { src: '', label: '' };
     if (img) {
-        const currentSrc = evidenceGallery[evidenceGalleryIndex] || '';
+        const currentSrc = currentItem.src || '';
         if (img.getAttribute('src') !== currentSrc) img.src = currentSrc;
         img.style.transform = `translate(${evidencePanX}px, ${evidencePanY}px) scale(${evidenceZoom})`;
     }
+    const captionEl = document.getElementById('evidence-viewer-caption-badge');
+    if (captionEl) captionEl.textContent = currentItem.label || '';
     const count = document.getElementById('evidence-viewer-count');
     if (count) count.textContent = `${evidenceGalleryIndex + 1} / ${evidenceGallery.length || 1}`;
     const zoomValue = document.getElementById('evidence-zoom-value');
@@ -1089,14 +1226,17 @@ function updateEvidenceViewer() {
     if (thumbs) {
         if (thumbs.dataset.galleryVersion !== String(evidenceGalleryVersion)) {
             thumbs.replaceChildren();
-            evidenceGallery.forEach((src, index) => {
+            evidenceGallery.forEach((raw, index) => {
+                const entry = _normalizeEvidenceEntry(raw);
+                if (!entry) return;
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.setAttribute('aria-label', `Ver evidencia ${index + 1}`);
+                button.setAttribute('aria-label', entry.label || `Ver evidencia ${index + 1}`);
+                if (entry.label) button.title = entry.label;
                 button.onclick = () => selectEvidenceGallery(index);
                 const thumb = document.createElement('img');
-                thumb.src = src;
-                thumb.alt = `Miniatura ${index + 1}`;
+                thumb.src = entry.src;
+                thumb.alt = entry.label || `Miniatura ${index + 1}`;
                 button.appendChild(thumb);
                 thumbs.appendChild(button);
             });
@@ -1107,7 +1247,7 @@ function updateEvidenceViewer() {
 }
 
 function openEvidenceGallery(items, index = 0) {
-    evidenceGallery = (Array.isArray(items) ? items : [items]).filter(Boolean);
+    evidenceGallery = (Array.isArray(items) ? items : [items]).map(_normalizeEvidenceEntry).filter(Boolean);
     if (!evidenceGallery.length) return notify('No hay evidencia para mostrar.', 'err');
     evidenceGalleryVersion++;
     evidenceGalleryIndex = Math.max(0, Math.min(evidenceGallery.length - 1, Number(index) || 0));
@@ -1175,9 +1315,17 @@ async function toggleEvidenceFullscreen() {
 }
 
 function downloadCurrentEvidence() {
-    const src=evidenceGallery[evidenceGalleryIndex];
-    if(!src)return;
-    const link=document.createElement('a');link.href=src;link.download=`evidencia-${evidenceGalleryIndex+1}.jpg`;link.target='_blank';link.rel='noopener';document.body.appendChild(link);link.click();link.remove();
+    const entry = _normalizeEvidenceEntry(evidenceGallery[evidenceGalleryIndex]);
+    const src = entry?.src;
+    if (!src) return;
+    const link = document.createElement('a');
+    link.href = src;
+    link.download = `evidencia-${evidenceGalleryIndex + 1}.jpg`;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
 }
 
 function openEvidenceModal(src) {
@@ -1230,8 +1378,8 @@ function _injectActionConfirmStyles() {
             body:has(.topbar.app-sidebar) #action-prompt-mo {
                 right: auto !important;
                 bottom: auto !important;
-                width: 125vw !important;
-                height: 125dvh !important;
+                width: 100vw !important;
+                height: 100dvh !important;
                 max-width: none !important;
                 max-height: none !important;
             }
@@ -1767,10 +1915,17 @@ function promptDigitalSignature({ title, subtitle, signerName, role } = {}) {
 
 function confirmSignaturePrompt() {
     if (!signatureHasDrawn) {
+        const canvasEl = document.getElementById('material-signature-canvas');
+        if (canvasEl) {
+            canvasEl.style.borderColor = '#ef4444';
+            canvasEl.style.boxShadow = '0 0 0 3px rgba(239, 68, 68, 0.2)';
+            setTimeout(() => {
+                canvasEl.style.borderColor = '';
+                canvasEl.style.boxShadow = '';
+            }, 1600);
+        }
         if (typeof notify === 'function') {
             notify('Por favor dibuja tu firma antes de confirmar.', 'warn');
-        } else {
-            alert('Por favor dibuja tu firma antes de confirmar.');
         }
         return;
     }
@@ -2010,17 +2165,26 @@ function hydrateLogoLinks() {
 }
 
 const NAV_ITEMS = [
-    { href: 'dashboard.html', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1.5"/><rect width="7" height="5" x="14" y="3" rx="1.5"/><rect width="7" height="9" x="14" y="12" rx="1.5"/><rect width="7" height="5" x="3" y="16" rx="1.5"/></svg>', label: 'Dashboard' },
-    { href: 'mapa.html', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg>', label: 'Mapa Mikrotiks' },
-    { href: 'antenas.html', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9"/><path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5"/><circle cx="12" cy="9" r="2"/><path d="M16.2 4.8c2 2 2.26 5.11.8 7.47"/><path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1"/><path d="M9.5 18h5"/><path d="m8 22 4-11 4 11"/></svg>', label: 'Antenas' },
-    { href: 'nodos.html', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>', label: 'Pueblos' },
-    { href: 'planificar.html', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>', label: 'Planificar' },
-    { href: 'ordenes.html?detailKind=network', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg>', label: 'Detalles de red' },
-    { href: 'ordenes.html?detailKind=physical', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', label: 'Detalles físicos' },
-    { href: 'material.html', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>', label: 'Material' },
-    { href: 'historial.html', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>', label: 'Historial' },
-    { href: 'tecnicos.html', adminOnly: true, icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>', label: 'Usuarios' }
+    { href: 'dashboard.html', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1.5"/><rect width="7" height="5" x="14" y="3" rx="1.5"/><rect width="7" height="9" x="14" y="12" rx="1.5"/><rect width="7" height="5" x="3" y="16" rx="1.5"/></svg>', label: 'Dashboard' },
+    { href: 'mapa.html', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>', label: 'Mapa Mikrotiks' },
+    { href: 'antenas.html', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/><path d="M12 14v8"/></svg>', label: 'Antenas' },
+    { href: 'nodos.html', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>', label: 'Pueblos' },
+    { href: 'planificar.html', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/><path d="m9 16 2 2 4-4"/></svg>', label: 'Planificar' },
+    { href: 'ordenes.html?detailKind=network', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>', label: 'Detalles de red' },
+    { href: 'ordenes.html?detailKind=physical', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', label: 'Detalles físicos' },
+    { href: 'ordenes.html?detailKind=residential', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21V12h6v9"/></svg>', label: 'Residenciales' },
+    { href: 'material.html', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>', label: 'Material' },
+    { href: 'historial.html', icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>', label: 'Historial' },
+    { href: 'tecnicos.html', adminOnly: true, icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>', label: 'Usuarios' }
 ];
+
+function renderEmptyState({ title = 'Sin resultados', message = '', actionLabel = '', actionOnclick = '', icon = '' } = {}) {
+    const defaultIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M9 15h6"/></svg>';
+    const btnHtml = actionLabel && actionOnclick
+        ? `<button type="button" class="btn bo2 bsm" onclick="${escapeAttr(actionOnclick)}">${escapeHtml(actionLabel)}</button>`
+        : '';
+    return `<div class="netops-empty-state"><span class="netops-empty-state-icon">${icon || defaultIcon}</span><strong>${escapeHtml(title)}</strong>${message ? `<p>${escapeHtml(message)}</p>` : ''}${btnHtml}</div>`;
+}
 
 function _buildSidebarActionsHtml() {
     const showProfile = isDesktopProfileEnabled();
@@ -2116,7 +2280,7 @@ function updateActiveNavLink() {
     let currentKind = currentParams.get('detailKind');
     if (current === 'ordenes.html') {
         const memKind = String(window.activeOrderDetailKind || document.body?.dataset?.detailKind || '').toLowerCase();
-        if (memKind === 'network' || memKind === 'physical') {
+        if (['network', 'physical', 'residential'].includes(memKind)) {
             currentKind = memKind;
         }
     }
@@ -2163,6 +2327,7 @@ function setupResponsiveMenu() {
     const topbar = document.querySelector('.topbar');
     const nav = document.querySelector('.topbar .nav');
     if (!topbar || !nav) return;
+    document.documentElement.classList.add('no-sidebar-transition');
     topbar.classList.add('app-sidebar');
     if (topbar.querySelector('.sbar') && !topbar.querySelector('.sbar .sbar-actions')) {
         hydrateSidebarFooterActions(topbar);
@@ -2177,9 +2342,10 @@ function setupResponsiveMenu() {
         link.title = item.label;
 
         link.addEventListener('click', (e) => {
-            if (window.innerWidth <= 760) {
+            if (window.innerWidth <= 980) {
                 document.body.classList.add('sidebar-collapsed');
                 topbar.classList.remove('menu-open');
+                window.__netopsNarrowDrawerOpen = false;
             }
             if (getCurrentPageName() === 'ordenes.html') {
                 const linkHref = link.getAttribute('href') || '';
@@ -2191,6 +2357,11 @@ function setupResponsiveMenu() {
                     if (typeof selectOrderDetailKind === 'function') {
                         selectOrderDetailKind('network', true);
                     }
+                    updateActiveNavLink();
+                } else if (linkHref.includes('detailKind=residential')) {
+                    e.preventDefault();
+                    if (typeof closeOrderReportModalDirectly === 'function') closeOrderReportModalDirectly();
+                    if (typeof selectOrderDetailKind === 'function') selectOrderDetailKind('residential', true);
                     updateActiveNavLink();
                 } else if (linkHref.includes('detailKind=physical')) {
                     e.preventDefault();
@@ -2207,12 +2378,7 @@ function setupResponsiveMenu() {
     });
 
     if (document.getElementById('mobile-menu-toggle')) return;
-    const menuPreference = localStorage.getItem('netops_menu_open_v3');
-    if (menuPreference === '0') {
-        document.body.classList.add('sidebar-collapsed');
-    } else {
-        document.body.classList.remove('sidebar-collapsed');
-    }
+    syncResponsiveSidebarState(true);
     const btn = document.createElement('button');
     btn.id = 'mobile-menu-toggle';
     btn.type = 'button';
@@ -2223,10 +2389,38 @@ function setupResponsiveMenu() {
     btn.addEventListener('click', () => {
         topbar.classList.remove('menu-open');
         const collapsed = document.body.classList.toggle('sidebar-collapsed');
-        try { localStorage.setItem('netops_menu_open_v3', collapsed ? '0' : '1'); } catch (e) {}
+        if (window.innerWidth <= 980) {
+            window.__netopsNarrowDrawerOpen = !collapsed;
+        } else {
+            window.__netopsNarrowDrawerOpen = false;
+            try { localStorage.setItem('netops_menu_open_v3', collapsed ? '0' : '1'); } catch (e) {}
+        }
         btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     });
     topbar.insertBefore(btn, nav);
+    topbar.classList.add('is-sidebar-hydrated');
+}
+
+function syncResponsiveSidebarState(initial = false) {
+    if (typeof document === 'undefined' || !document.body) return;
+    const role = typeof normalizeRole === 'function' ? normalizeRole(getCurrentUser()?.role) : '';
+    if (role === 'tecnico' || document.body.classList.contains('tech-route-body') || document.body.classList.contains('plan-technician-view') || document.body.classList.contains('login-page')) {
+        return;
+    }
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 980;
+    const toggleBtn = document.getElementById('mobile-menu-toggle');
+    if (isNarrow) {
+        if (initial || !window.__netopsNarrowDrawerOpen) {
+            document.body.classList.add('sidebar-collapsed');
+            if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+        }
+        return;
+    }
+    window.__netopsNarrowDrawerOpen = false;
+    const menuPreference = localStorage.getItem('netops_menu_open_v3');
+    const shouldCollapse = menuPreference === '0';
+    document.body.classList.toggle('sidebar-collapsed', shouldCollapse);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldCollapse ? 'false' : 'true');
 }
 
 function applyModuleVisualIdentity(currentPage = getCurrentPageName()) {
@@ -2333,6 +2527,87 @@ function setStoredNotificationsInbox(items) {
   } catch (e) {}
 }
 
+let _notifCloudSyncDone = false;
+async function syncNotificationsInboxFromCloud() {
+  if (typeof window === 'undefined' || !localStorage.getItem('token')) return;
+  try {
+    const apiBase = (typeof API !== 'undefined' && API) ? API : (window.API || '');
+    const res = await fetch(`${apiBase}/api/notifications`, {
+      cache: 'no-store',
+      headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}
+    });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    const remote = Array.isArray(data?.notifications) ? data.notifications : [];
+    if (!remote.length) return;
+    const local = getStoredNotificationsInbox();
+    const map = new Map();
+    const pushItem = (item) => {
+      if (!item) return;
+      const key = item.id || `${item.orderId || ''}:${item.type || ''}:${item.createdAt || ''}`;
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, item);
+      } else {
+        const unread = prev.unread === false || item.unread === false ? false : Boolean(item.unread ?? prev.unread);
+        map.set(key, { ...prev, ...item, unread });
+      }
+    };
+    local.forEach(pushItem);
+    remote.forEach(r => pushItem({
+      id: r.id,
+      orderId: r.orderId || '',
+      title: r.title || '',
+      message: r.message || '',
+      type: r.type || 'info',
+      unread: !r.read,
+      createdAt: r.createdAt || new Date().toISOString(),
+      url: r.orderId ? `/ordenes.html?detailKind=${(r.type === 'physical' || r.type === 'sent_to_physical') ? 'physical' : 'network'}&orderId=${encodeURIComponent(r.orderId)}` : ''
+    }));
+    const merged = [...map.values()]
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .slice(0, 100);
+    setStoredNotificationsInbox(merged);
+    if (typeof renderNotificationCenter === 'function') renderNotificationCenter();
+  } catch (e) {}
+}
+
+function pushNotificationToCloud(item) {
+  if (typeof window === 'undefined' || !localStorage.getItem('token') || !item) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  try {
+    const apiBase = (typeof API !== 'undefined' && API) ? API : (window.API || '');
+    fetch(`${apiBase}/api/notifications`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}) },
+      body: JSON.stringify({
+        notification: {
+          id: item.id,
+          orderId: item.orderId || '',
+          title: item.title || '',
+          message: item.message || '',
+          type: item.type || 'info',
+          read: !item.unread,
+          createdAt: item.createdAt || new Date().toISOString()
+        }
+      })
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+function markCloudNotificationsRead({ ids = [], orderId = '', all = false } = {}) {
+  if (typeof window === 'undefined' || !localStorage.getItem('token')) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  try {
+    const apiBase = (typeof API !== 'undefined' && API) ? API : (window.API || '');
+    fetch(`${apiBase}/api/notifications/read`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}) },
+      body: JSON.stringify({ ids, orderId, all })
+    }).catch(() => {});
+  } catch (e) {}
+}
+
 function getNotificationRelatedNetworkDetail(notif) {
   if (!notif) return null;
   // 1. Explicit properties on notif
@@ -2418,7 +2693,36 @@ function renderNotificationNetworkRef(notif) {
   `</span>`;
 }
 
-function addNotificationToInbox({ id, title, message, type, orderId = '', networkOrderId = '', networkOrderFolio = '', originNetworkFolio = '', eventId = '', url = '', createdAt = new Date().toISOString() }) {
+function resolveNotificationOrderSnapshot(notif) {
+  const orderId = String(notif?.orderId || notif?.networkOrderId || '').trim();
+  let order = null;
+  if (orderId && typeof state !== 'undefined' && Array.isArray(state.workOrders)) {
+    order = state.workOrders.find(w => w && (w.id === orderId || w.folio === orderId)) || null;
+  }
+  if (!order && orderId && typeof getGlobalWorkOrdersCache === 'function') {
+    const cache = getGlobalWorkOrdersCache();
+    if (cache && typeof cache === 'object') {
+      order = cache[orderId] || Object.values(cache).find(w => w && (w.id === orderId || w.folio === orderId)) || null;
+    }
+  }
+  const cleanGeneric = (val) => {
+    const s = String(val || '').trim();
+    if (!s || /^(detalle|detalle resuelto\.?|detalle concluido\.?|red|cliente|sin cliente|sin pueblo)$/i.test(s)) return '';
+    return s;
+  };
+  const clientName = cleanGeneric(order?.clientName || notif?.clientName || '');
+  const town = cleanGeneric(order?.town || order?.nodeName || order?.equipmentName || notif?.town || '');
+  const rawDetail = (typeof getWorkOrderRequestedText === 'function' && order ? getWorkOrderRequestedText(order, '') : '')
+    || order?.description
+    || order?.title
+    || notif?.detailText
+    || '';
+  let detailText = cleanGeneric(rawDetail);
+  if (detailText.length > 110) detailText = `${detailText.slice(0, 107)}...`;
+  return { order, clientName, town, detailText };
+}
+
+function addNotificationToInbox({ id, title, message, type, orderId = '', networkOrderId = '', networkOrderFolio = '', originNetworkFolio = '', eventId = '', url = '', clientName = '', town = '', detailText = '', createdAt = new Date().toISOString() }) {
   const isTecnico = (typeof userHasRole === 'function' && userHasRole('tecnico')) ||
                     (typeof isTechnicianPlanView === 'function' && isTechnicianPlanView()) ||
                     (typeof normalizeRole === 'function' && normalizeRole(typeof getCurrentUser === 'function' ? getCurrentUser()?.role : '') === 'tecnico') ||
@@ -2428,7 +2732,11 @@ function addNotificationToInbox({ id, title, message, type, orderId = '', networ
   const inbox = getStoredNotificationsInbox();
   const isPhysical = type === 'physical' || type === 'sent_to_physical';
   const computedUrl = url || (orderId ? `/ordenes.html?detailKind=${isPhysical ? 'physical' : 'network'}&orderId=${encodeURIComponent(orderId)}` : '');
-  
+  const resolvedMeta = resolveNotificationOrderSnapshot({ orderId, networkOrderId, clientName, town, detailText });
+  const finalClientName = clientName || resolvedMeta.clientName || '';
+  const finalTown = town || resolvedMeta.town || '';
+  const finalDetailText = detailText || resolvedMeta.detailText || '';
+
   const netInfo = getNotificationRelatedNetworkDetail({
     orderId,
     networkOrderId,
@@ -2456,16 +2764,20 @@ function addNotificationToInbox({ id, title, message, type, orderId = '', networ
       networkOrderId: networkOrderId || inbox[existingIdx].networkOrderId || '',
       networkOrderFolio: resolvedNetFolio || inbox[existingIdx].networkOrderFolio || '',
       originNetworkFolio: originNetworkFolio || inbox[existingIdx].originNetworkFolio || '',
+      clientName: finalClientName || inbox[existingIdx].clientName || '',
+      town: finalTown || inbox[existingIdx].town || '',
+      detailText: finalDetailText || inbox[existingIdx].detailText || '',
       eventId,
       url: computedUrl || inbox[existingIdx].url || '',
       unread: true,
       createdAt
     };
     setStoredNotificationsInbox(inbox);
+    pushNotificationToCloud(inbox[existingIdx]);
     renderNotificationCenter();
     return;
   }
-  inbox.unshift({
+  const newItem = {
     id: id || ('notif_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
     title,
     message,
@@ -2474,12 +2786,17 @@ function addNotificationToInbox({ id, title, message, type, orderId = '', networ
     networkOrderId: networkOrderId || '',
     networkOrderFolio: resolvedNetFolio || '',
     originNetworkFolio: originNetworkFolio || '',
+    clientName: finalClientName,
+    town: finalTown,
+    detailText: finalDetailText,
     eventId,
     url: computedUrl,
     unread: true,
     createdAt
-  });
+  };
+  inbox.unshift(newItem);
   setStoredNotificationsInbox(inbox);
+  pushNotificationToCloud(newItem);
   renderNotificationCenter();
 }
 
@@ -2493,6 +2810,7 @@ function markNotificationReadByOrderId(orderId) {
       changed = true;
     }
   });
+  markCloudNotificationsRead({ orderId });
   if (changed) {
     setStoredNotificationsInbox(inbox);
     renderNotificationCenter();
@@ -2505,6 +2823,7 @@ function markNotificationAsRead(id, targetUrl = '') {
   if (item) {
     item.unread = false;
     setStoredNotificationsInbox(inbox);
+    markCloudNotificationsRead({ ids: [id], orderId: item.orderId || '' });
     renderNotificationCenter();
   }
   let orderId = item?.orderId || '';
@@ -2550,6 +2869,7 @@ function markAllNotificationsAsRead() {
   const inbox = getStoredNotificationsInbox();
   inbox.forEach(x => { x.unread = false; });
   setStoredNotificationsInbox(inbox);
+  markCloudNotificationsRead({ all: true });
 
   // Marcar como reconocidas las solicitudes de eliminación actuales para que el contador no se quede trabado
   try {
@@ -2623,6 +2943,7 @@ function ensureNotificationCenter() {
                         <p id="notification-panel-sub" style="margin:0;color:#64748b;font-size:12px;">${isTecnico ? 'Avisos de material y resúmenes de tu jornada.' : 'Avisos de detalles de red y actividades en tiempo real.'}</p>
                     </div>
                     <div style="display:flex;gap:8px;align-items:center;">
+                        ${(!isTecnico && typeof userHasRole === 'function' && userHasRole('administrador', 'admin')) ? `<button class="btn bgh" id="btn-open-trash-from-notif" type="button" style="font-size:11px;padding:4px 9px;" onclick="CM('notification-panel-mo');openTrashModal()">🗑 Papelera</button>` : ''}
                         <button class="btn bgh" id="btn-mark-all-notifications-read" type="button" style="font-size:11px;padding:4px 9px;" onclick="markAllNotificationsAsRead()">Marcar leídas</button>
                         <button class="btn bgh" type="button" style="font-size:11px;padding:4px 9px;" onclick="CM('notification-panel-mo')">Cerrar</button>
                     </div>
@@ -2646,10 +2967,38 @@ function ensureNotificationCenter() {
     renderNotificationCenter();
 }
 
+async function enrichInboxNotificationOrders() {
+    if (typeof fetchDataPage !== 'function') return;
+    const inbox = getStoredNotificationsInbox();
+    const missingIds = [...new Set(inbox.map(n => {
+        if (!n?.orderId) return '';
+        const snap = resolveNotificationOrderSnapshot(n);
+        return (!snap.order && (!snap.clientName || !snap.town || !snap.detailText)) ? String(n.orderId).trim() : '';
+    }).filter(Boolean))].slice(0, 25);
+    if (!missingIds.length) return;
+    try {
+        const res = await fetchDataPage('operations', { workOrderIds: missingIds.join(','), limit: missingIds.length, __backgroundPoll: true }, 6000);
+        const orders = Array.isArray(res?.workOrders) ? res.workOrders : [];
+        if (!orders.length) return;
+        if (typeof state !== 'undefined') {
+            if (!Array.isArray(state.workOrders)) state.workOrders = [];
+            orders.forEach(o => {
+                if (!o?.id) return;
+                const idx = state.workOrders.findIndex(x => x && x.id === o.id);
+                if (idx >= 0) state.workOrders[idx] = { ...state.workOrders[idx], ...o };
+                else state.workOrders.push(o);
+            });
+        }
+        if (typeof saveWorkOrdersToGlobalCache === 'function') saveWorkOrdersToGlobalCache(orders);
+        renderNotificationCenter();
+    } catch (_) {}
+}
+
 function openNotificationPanel() {
     ensureNotificationCenter();
     renderNotificationCenter();
     OM('notification-panel-mo');
+    void enrichInboxNotificationOrders();
 }
 
 function renderNotificationCenter() {
@@ -2854,18 +3203,40 @@ function renderNotificationCenter() {
                 const dateStr = notif.createdAt ? new Date(notif.createdAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }) : '';
                 const unreadStyle = notif.unread ? 'background:#f0f9ff;border-color:#bae6fd;' : 'background:#ffffff;opacity:0.85;';
                 const accentColor = notif.type === 'resolved' ? '#10b981' : (notif.type === 'returned' ? '#f59e0b' : '#3b82f6');
-                const netRefBadge = renderNotificationNetworkRef(notif);
+                const meta = resolveNotificationOrderSnapshot(notif);
+                const displayTitle = String(notif.title || 'Aviso de red')
+                    .replace(/\s+en\s+RED-[A-Za-z0-9_-]+/gi, '')
+                    .replace(/\bRED-[A-Za-z0-9_-]+\b/gi, '')
+                    .replace(/\s{2,}/g, ' ')
+                    .trim() || 'Aviso de red';
+                const rawMsg = String(notif.message || '').trim();
+                const isGenericPlaceholder = /^(detalle resuelto\.?|detalle concluido\.?|listo para confirmar\.?|concluido\.?)$/i.test(rawMsg);
+                const cleanExtra = (meta.clientName || meta.town || meta.detailText)
+                    ? (isGenericPlaceholder ? '' : rawMsg)
+                    : rawMsg;
+                const showCleanExtra = cleanExtra && !(meta.clientName && meta.town && cleanExtra.includes(meta.clientName) && cleanExtra.includes(meta.town) && (!meta.detailText || cleanExtra.includes(meta.detailText.slice(0, 20))));
+                const netRefBadge = renderNotificationNetworkRef({ ...notif, title: displayTitle });
                 itemsHtml.push(`
                     <div class="notification-item" style="${unreadStyle}border-left:4px solid ${accentColor};margin-bottom:8px;padding:10px 12px;cursor:pointer;transition:transform 0.12s;" onclick="markNotificationAsRead('${notif.id}','${notif.url || ''}')">
                         <div class="notification-top" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
-                                <strong style="font-size:13px;color:#0f172a;">${escapeHtml(notif.title)}</strong>
+                                <strong style="font-size:13px;color:#0f172a;">${escapeHtml(displayTitle)}</strong>
                                 ${netRefBadge}
                             </div>
                             ${notif.unread ? '<span class="badge" style="background:#0284c7;color:#fff;font-size:10px;padding:2px 6px;border-radius:10px;flex-shrink:0;">Nuevo</span>' : ''}
                         </div>
-                        <div style="font-size:12px;color:#334155;margin:4px 0 6px;line-height:1.4;">${escapeHtml(notif.message)}</div>
-                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94a3b8;">
+                        ${(meta.clientName || meta.town) ? `
+                            <div style="font-size:12px;color:#0f172a;font-weight:700;margin:4px 0 2px;line-height:1.35;">
+                                ${meta.clientName ? `<span>Cliente: ${escapeHtml(meta.clientName)}</span>` : ''}${meta.clientName && meta.town ? ' <span style="color:#94a3b8;">·</span> ' : ''}${meta.town ? `<span>Pueblo: ${escapeHtml(meta.town)}</span>` : ''}
+                            </div>
+                        ` : ''}
+                        ${meta.detailText ? `
+                            <div style="font-size:12px;color:#334155;margin:2px 0 4px;line-height:1.38;">
+                                <strong style="color:#1e293b;">Detalle:</strong> ${escapeHtml(meta.detailText)}
+                            </div>
+                        ` : ''}
+                        ${showCleanExtra ? `<div style="font-size:11.5px;color:#475569;margin:2px 0 6px;line-height:1.38;">${escapeHtml(cleanExtra)}</div>` : (!meta.detailText && !meta.clientName && !meta.town ? `<div style="font-size:12px;color:#334155;margin:4px 0 6px;line-height:1.4;">${escapeHtml(rawMsg)}</div>` : '')}
+                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94a3b8;margin-top:4px;">
                             <span>${dateStr}</span>
                             <span style="color:#2563eb;font-weight:700;">Ver detalle →</span>
                         </div>
@@ -2875,7 +3246,157 @@ function renderNotificationCenter() {
         }
     }
 
-    list.innerHTML = itemsHtml.join('');
+    list.innerHTML = (() => {
+        const canSeeStockAlert = !isTecnico && typeof userHasRole === 'function' && (userHasRole('administrador', 'admin') || userHasRole('soporte'));
+        const mats = canSeeStockAlert && typeof state !== 'undefined' && Array.isArray(state.materials)
+            ? state.materials.filter(m => !m.deletedAt && Number(m.stock) <= Number(m.minimumStock))
+            : [];
+        if (!mats.length) return itemsHtml.join('');
+        const emptyCount = mats.filter(m => Number(m.stock) <= 0).length;
+        const sample = mats.slice(0, 3).map(m => `${m.name || 'Material'} (${Number(m.stock)}/${Number(m.minimumStock)})`).join(', ');
+        const stockBanner = `
+            <div class="notification-item" style="background:#fffbeb;border-left:4px solid #f59e0b;margin-bottom:10px;padding:10px 12px;border-radius:12px;cursor:pointer;" onclick="CM('notification-panel-mo');window.location.href='material.html';">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <strong style="font-size:12.5px;color:#92400e;">⚠ Stock bajo o agotado (${mats.length})</strong>
+                    ${emptyCount ? `<span class="badge" style="background:#fee2e2;color:#991b1b;font-size:10px;padding:2px 7px;">${emptyCount} sin stock</span>` : ''}
+                </div>
+                <div style="font-size:11.5px;color:#78350f;margin-top:4px;">${escapeHtml(sample)}${mats.length > 3 ? ` y ${mats.length - 3} más` : ''}</div>
+            </div>
+        `;
+        return stockBanner + itemsHtml.join('');
+    })();
+}
+
+function downloadCsvFile(filename, headers = [], rows = [], okMessage = '') {
+    if (!Array.isArray(rows) || !rows.length) {
+        if (typeof notify === 'function') notify('No hay registros visibles para exportar.', 'warn');
+        return false;
+    }
+    const csvEscape = (val) => {
+        const str = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+        return `"${str.replace(/"/g, '""')}"`;
+    };
+    const csvBody = [headers, ...rows].map(line => line.map(csvEscape).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF' + csvBody], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || `wifimex-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (typeof notify === 'function') notify(okMessage || `Exportados ${rows.length} registros a CSV.`, 'ok');
+    return true;
+}
+
+let _trashItemsCache = [];
+function ensureTrashModal() {
+    let modal = document.getElementById('netops-trash-mo');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'netops-trash-mo';
+    modal.className = 'mo';
+    modal.innerHTML = `
+        <div class="md modal-modern" style="max-width:760px;width:95vw;">
+            <div class="modal-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                <div>
+                    <h2 style="margin:0 0 4px;">🗑 Papelera de reciclaje</h2>
+                    <p style="margin:0;color:#64748b;font-size:12.5px;">Registros eliminados lógicamente que el Administrador puede restaurar.</p>
+                </div>
+                <button class="btn bgh" type="button" onclick="CM('netops-trash-mo')">Cerrar</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
+                <input id="netops-trash-search" class="search-input" style="flex:1;min-width:200px;" placeholder="Buscar por nombre, folio o tipo..." oninput="renderTrashModalList()">
+                <button class="btn bo2" type="button" onclick="loadTrashModalItems()">↻ Actualizar</button>
+            </div>
+            <div id="netops-trash-list" style="max-height:58vh;overflow-y:auto;display:grid;gap:8px;"></div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', ev => { if (ev.target === modal) CM('netops-trash-mo'); });
+    return modal;
+}
+
+function renderTrashModalList() {
+    const list = document.getElementById('netops-trash-list');
+    if (!list) return;
+    const q = normalizeName(document.getElementById('netops-trash-search')?.value || '');
+    const visible = (_trashItemsCache || []).filter(item => !q || normalizeName(`${item.kindLabel} ${item.title} ${item.subtitle}`).includes(q));
+    if (!visible.length) {
+        list.innerHTML = renderEmptyState({ title: 'Papelera vacía', message: 'No hay registros eliminados para mostrar.' });
+        return;
+    }
+    list.innerHTML = visible.map(item => `
+        <div class="detail-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;">
+            <div style="min-width:0;flex:1;">
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <span class="badge zone">${escapeHtml(item.kindLabel)}</span>
+                    <strong>${escapeHtml(item.title)}</strong>
+                </div>
+                <div style="font-size:11.5px;color:#64748b;margin-top:3px;">${escapeHtml(item.subtitle || '')} · Eliminado: ${item.deletedAt ? new Date(item.deletedAt).toLocaleString('es-MX') : ''}</div>
+            </div>
+            <button type="button" class="btn bg2" style="min-height:32px;padding:4px 12px;font-size:12px;" onclick="restoreFromTrash('${escapeAttr(item.listKey)}','${escapeAttr(item.id)}')">↺ Restaurar</button>
+        </div>
+    `).join('');
+}
+
+async function loadTrashModalItems() {
+    const list = document.getElementById('netops-trash-list');
+    if (list) list.innerHTML = '<div class="empty-state" style="padding:20px;text-align:center;">Consultando papelera...</div>';
+    try {
+        const apiBase = typeof API === 'string' ? API : '';
+        const res = await fetch(`${apiBase}/api/trash?t=${Date.now()}`, { cache: 'no-store', credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || 'No se pudo consultar la papelera');
+        _trashItemsCache = Array.isArray(data.items) ? data.items : [];
+        renderTrashModalList();
+    } catch (e) {
+        if (list) list.innerHTML = `<div class="empty-state" style="color:#b91c1c;">${escapeHtml(e?.message || e)}</div>`;
+    }
+}
+
+async function openTrashModal() {
+    if (typeof userHasRole === 'function' && !userHasRole('administrador', 'admin')) {
+        if (typeof notify === 'function') notify('Solo Administrador puede acceder a la papelera.', 'err');
+        return;
+    }
+    ensureTrashModal();
+    OM('netops-trash-mo');
+    await loadTrashModalItems();
+}
+
+async function restoreFromTrash(listKey, id) {
+    try {
+        const apiBase = typeof API === 'string' ? API : '';
+        const res = await fetch(`${apiBase}/api/trash/restore`, {
+            method: 'POST',
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ listKey, id })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || 'No se pudo restaurar');
+        _trashItemsCache = _trashItemsCache.filter(x => !(x.listKey === listKey && x.id === id));
+        renderTrashModalList();
+        if (typeof notify === 'function') notify('Registro restaurado correctamente.', 'ok');
+        if (typeof loadOrderPage === 'function' && listKey === 'workOrders') void loadOrderPage();
+        if (typeof loadAntennaPage === 'function' && listKey === 'equipment') void loadAntennaPage();
+        if (typeof loadNodePage === 'function' && listKey === 'nodes') void loadNodePage();
+        if (typeof loadUserPage === 'function' && listKey === 'users') void loadUserPage();
+        if (typeof loadMaterialPage === 'function' && listKey === 'materials') void loadMaterialPage();
+    } catch (e) {
+        if (typeof notify === 'function') notify(String(e?.message || e), 'err');
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.downloadCsvFile = downloadCsvFile;
+    window.openTrashModal = openTrashModal;
+    window.loadTrashModalItems = loadTrashModalItems;
+    window.renderTrashModalList = renderTrashModalList;
+    window.restoreFromTrash = restoreFromTrash;
+    window.renderEmptyState = renderEmptyState;
 }
 function copyDeletionCode(id) {
     const reqs = typeof getPendingDeletionRequests === 'function' ? getPendingDeletionRequests() : [];
@@ -2897,6 +3418,7 @@ function initCommon() {
         window.addEventListener('resize', () => {
             debounceAction('netops-desktop-prefs-resize', () => {
                 applyUserDesktopPreferences();
+                syncResponsiveSidebarState(false);
                 const topbar = document.querySelector('.topbar');
                 if (topbar) {
                     hydrateSidebarFooterActions(topbar);
@@ -2913,6 +3435,7 @@ function initCommon() {
     hydrateLogoLinks();
     applyPagePermissions();
     setupResponsiveMenu();
+    document.querySelector('.topbar.app-sidebar')?.classList.add('is-sidebar-hydrated');
     applyModuleVisualIdentity(current);
     ensureNotificationCenter();
     initNetworkNotifications();
@@ -2996,6 +3519,7 @@ const DETAIL_CATEGORIES_BY_KIND = {
     ['fallo_fichas', 'Aislado'],
     ['portal_cautivo', 'No abre portal'],
     ['cobertura_reducida', 'No tiene el mismo alcance'],
+    ['detalle_modem_red', 'Detalle de módem'],
     ['otro_red', 'Otro de red']
   ],
   support_to_attention: [
@@ -3015,8 +3539,255 @@ function detailCategoriesForKind(kind) {
   return DETAIL_CATEGORIES_BY_KIND.physical;
 }
 
+function isPlausibleRegionalCoord(lat, lng) {
+  const la = Number(lat);
+  const lo = Number(lng);
+  return Number.isFinite(la) && Number.isFinite(lo) && la >= 14 && la <= 33 && lo >= -118 && lo <= -86;
+}
+
+function validateRegionalCoordinates(lat, lng) {
+  const la = Number(lat);
+  const lo = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) {
+    return { valid: false, reason: 'missing', message: 'Captura latitud y longitud numéricas válidas.' };
+  }
+  if (isPlausibleRegionalCoord(la, lo)) {
+    return { valid: true, reason: 'ok', message: '' };
+  }
+  if (isPlausibleRegionalCoord(lo, la)) {
+    return { valid: false, reason: 'swapped', message: 'Parece que la latitud y longitud están invertidas. Ejemplo esperado: 17.350000, -99.350000.' };
+  }
+  if (la < -90 || la > 90 || lo < -180 || lo > 180) {
+    return { valid: false, reason: 'invalid_range', message: 'Latitud (-90 a 90) o longitud (-180 a 180) fuera de rango geográfico.' };
+  }
+  if (lo > 0 && isPlausibleRegionalCoord(la, -lo)) {
+    return { valid: false, reason: 'positive_lng', message: 'La longitud en México debe ser negativa (ej. -99.350000). Revisa el signo menos (-).' };
+  }
+  return {
+    valid: false,
+    reason: 'out_of_region',
+    message: `Coordenadas (${la.toFixed(4)}, ${lo.toFixed(4)}) fuera de la región operativa (México: latitud 14 a 33, longitud -118 a -86).`
+  };
+}
+
+function syncModemDetailPriorityConstraint(categoryOrId, priorityOrId, labelOrId = null) {
+  const catEl = typeof categoryOrId === 'string' ? document.getElementById(categoryOrId) : categoryOrId;
+  const prioEl = typeof priorityOrId === 'string' ? document.getElementById(priorityOrId) : priorityOrId;
+  const labelEl = typeof labelOrId === 'string' ? document.getElementById(labelOrId) : (labelOrId || prioEl?.closest?.('.fi')?.querySelector?.('label'));
+  const mustBeAtLeastMedium = String(catEl?.value || '').trim().toLowerCase() === 'detalle_modem_red';
+  const bajaOpt = prioEl?.querySelector?.('option[value="baja"]');
+  if (bajaOpt) {
+    bajaOpt.disabled = mustBeAtLeastMedium;
+    bajaOpt.hidden = mustBeAtLeastMedium;
+  }
+  if (prioEl && mustBeAtLeastMedium && (!prioEl.value || prioEl.value === 'baja')) {
+    prioEl.value = 'media';
+  }
+  if (labelEl) {
+    if (!labelEl.dataset.baseText) labelEl.dataset.baseText = String(labelEl.textContent || 'Prioridad').trim();
+    labelEl.innerHTML = mustBeAtLeastMedium
+      ? `${escapeHtml(labelEl.dataset.baseText)} <span style="font-size:11px;font-weight:700;color:#b45309;margin-left:4px;">(mínimo Media)</span>`
+      : escapeHtml(labelEl.dataset.baseText);
+  }
+  return mustBeAtLeastMedium;
+}
+
+function isPlaceholderDetailText(value) {
+  const normalized = String(value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.\-_:;!?]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return true;
+  return ['detalle', 'detalles', 'sin detalle', 'ninguno', 'ninguna', 'na', 'n a', 'x', 'xx', 'xxx'].includes(normalized);
+}
+
 function detailCategoryLabel(value) {
-  return DETAIL_CATEGORIES.find(([id]) => id === value)?.[1] || value || 'Sin categoria';
+  if (value === 'antena_inalambrica_proposito') return 'Inalámbrica a propósito';
+  return DETAIL_CATEGORIES.find(([id]) => id === value)?.[1] || value || 'Sin categoría';
+}
+
+function ensureWirelessCategoryHiddenOption(select) {
+  if (!select) return;
+  let opt = Array.from(select.options || []).find(o => o.value === 'antena_inalambrica_proposito');
+  if (!opt) {
+    opt = document.createElement('option');
+    opt.value = 'antena_inalambrica_proposito';
+    opt.textContent = 'Inalámbrica a propósito';
+    opt.hidden = true;
+    opt.dataset.wirelessHidden = '1';
+    select.appendChild(opt);
+  }
+}
+
+function syncWirelessCategorySelector(selectOrId, selectedCategory = undefined, onChangeCallback = null) {
+  const select = typeof selectOrId === 'string' ? document.getElementById(selectOrId) : selectOrId;
+  if (!select || !select.id) return;
+  ensureWirelessCategoryHiddenOption(select);
+  if (typeof onChangeCallback === 'function') {
+    select._wirelessOnChange = onChangeCallback;
+  }
+
+  const boxId = `${select.id}-wireless-mode-box`;
+  const subId = `${select.id}-wireless-mode`;
+  const hintId = `${select.id}-wireless-mode-hint`;
+  const anchor = select.closest('.fi') || select.closest('.plan-detail-editor-field') || select.closest('label') || select;
+  const gridParent = anchor.closest ? anchor.closest('.insert-phys-grid, .plan-detail-editor-grid') : null;
+  let insertTarget = anchor;
+  if (gridParent) {
+    const prioritySib = gridParent.querySelector('#insert-phys-priority, #pde-priority')?.closest('.fi, .plan-detail-editor-field');
+    if (prioritySib) insertTarget = prioritySib;
+  }
+  let box = document.getElementById(boxId);
+
+  if (!box) {
+    box = document.createElement('div');
+    box.id = boxId;
+    box.className = 'fi wireless-mode-box';
+    box.style.cssText = 'display:none;width:100%;box-sizing:border-box;margin:10px 0 14px;padding:12px 14px;border-radius:10px;border:1.5px solid #bfdbfe;background:#eff6ff;';
+    box.innerHTML = `
+      <label class="wireless-mode-label" for="${escapeHtml(subId)}">Modalidad de antena inalámbrica <b class="req-star">* Obligatorio</b></label>
+      <select id="${escapeHtml(subId)}" class="wireless-mode-select">
+        <option value="">Elige si debe ser completa o es a propósito</option>
+        <option value="antena_inalambrica">Debe ser antena completa (Cuenta como detalle)</option>
+        <option value="antena_inalambrica_proposito">Es inalámbrica a propósito (No cuenta como detalle)</option>
+      </select>
+      <small id="${escapeHtml(hintId)}" class="wireless-mode-hint"></small>
+    `;
+  }
+  if (gridParent) {
+    box.style.gridColumn = '1 / -1';
+    box.style.margin = '2px 0 4px';
+  }
+  if (insertTarget.nextElementSibling !== box) {
+    insertTarget.insertAdjacentElement('afterend', box);
+  }
+
+  const subSelect = document.getElementById(subId);
+  const hintEl = document.getElementById(hintId);
+  if (subSelect) subSelect.disabled = !!select.disabled;
+
+  const updateHint = () => {
+    if (!hintEl || !subSelect) return;
+    const chosen = subSelect.value;
+    box.classList.remove('is-info-only', 'is-real-detail');
+    if (chosen === 'antena_inalambrica_proposito') {
+      box.classList.add('is-info-only');
+      box.style.borderColor = '#cbd5e1';
+      box.style.background = '#f8fafc';
+      hintEl.style.color = '#475569';
+      hintEl.textContent = 'Registro informativo: no suma a estadísticas ni prioridad, pero sigue visible al técnico para resolver.';
+    } else if (chosen === 'antena_inalambrica') {
+      box.classList.add('is-real-detail');
+      box.style.borderColor = '#fdba74';
+      box.style.background = '#fff7ed';
+      hintEl.style.color = '#9a3412';
+      hintEl.textContent = 'Cuenta como detalle físico real en estadísticas y prioridad, y saldrá al técnico para resolver.';
+    } else {
+      box.style.borderColor = '#bfdbfe';
+      box.style.background = '#eff6ff';
+      hintEl.style.color = '#1e40af';
+      hintEl.textContent = 'Indica si requiere corrección a antena completa o si fue instalada así a propósito.';
+    }
+  };
+
+  if (select.dataset.wirelessBound !== '1') {
+    select.dataset.wirelessBound = '1';
+    select.addEventListener('change', () => {
+      if (select.dataset.wirelessFromSub === '1') {
+        delete select.dataset.wirelessFromSub;
+        return;
+      }
+      const val = String(select.value || '').trim();
+      if (val === 'antena_inalambrica' || val === 'antena_inalambrica_proposito') {
+        box.style.display = '';
+        if (val === 'antena_inalambrica_proposito') {
+          if (subSelect) subSelect.value = 'antena_inalambrica_proposito';
+          select.dataset.wirelessConfirmed = '1';
+        } else {
+          if (subSelect) subSelect.value = '';
+          select.dataset.wirelessConfirmed = '';
+        }
+        updateHint();
+      } else {
+        box.style.display = 'none';
+        if (subSelect) subSelect.value = '';
+        select.dataset.wirelessConfirmed = '';
+      }
+    });
+  }
+
+  if (subSelect && subSelect.dataset.wirelessBound !== '1') {
+    subSelect.dataset.wirelessBound = '1';
+    subSelect.addEventListener('change', () => {
+      const chosen = String(subSelect.value || '').trim();
+      const prev = select.value;
+      select.dataset.wirelessConfirmed = chosen ? '1' : '';
+      ensureWirelessCategoryHiddenOption(select);
+      select.value = chosen || 'antena_inalambrica';
+      updateHint();
+      if (prev !== select.value) {
+        select.dataset.wirelessFromSub = '1';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      if (typeof select._wirelessOnChange === 'function') {
+        select._wirelessOnChange(select.value);
+      }
+    });
+  }
+
+  if (selectedCategory !== undefined) {
+    const val = String(selectedCategory || '').trim();
+    if (val === 'antena_inalambrica' || val === 'antena_inalambrica_proposito') {
+      select.value = val;
+      if (subSelect) subSelect.value = val;
+      select.dataset.wirelessConfirmed = '1';
+      box.style.display = '';
+      updateHint();
+      return;
+    }
+    if (subSelect) subSelect.value = '';
+    select.dataset.wirelessConfirmed = '';
+    box.style.display = 'none';
+    return;
+  }
+
+  const currentVal = String(select.value || '').trim();
+  if (currentVal === 'antena_inalambrica_proposito') {
+    if (subSelect) subSelect.value = 'antena_inalambrica_proposito';
+    select.dataset.wirelessConfirmed = '1';
+    box.style.display = '';
+    updateHint();
+  } else if (currentVal === 'antena_inalambrica') {
+    box.style.display = '';
+    if (subSelect && !['antena_inalambrica', 'antena_inalambrica_proposito'].includes(subSelect.value)) {
+      subSelect.value = '';
+      select.dataset.wirelessConfirmed = '';
+    }
+    updateHint();
+  } else {
+    if (subSelect) subSelect.value = '';
+    select.dataset.wirelessConfirmed = '';
+    box.style.display = 'none';
+  }
+}
+
+function validateWirelessCategorySelector(selectOrId) {
+  const select = typeof selectOrId === 'string' ? document.getElementById(selectOrId) : selectOrId;
+  if (!select) return true;
+  const val = String(select.value || '').trim();
+  if (val !== 'antena_inalambrica' && val !== 'antena_inalambrica_proposito') return true;
+  if (val === 'antena_inalambrica_proposito') return true;
+  const subSelect = document.getElementById(`${select.id}-wireless-mode`);
+  const chosen = String(subSelect?.value || '').trim();
+  const valid = select.dataset.wirelessConfirmed === '1' && (chosen === 'antena_inalambrica' || chosen === 'antena_inalambrica_proposito');
+  if (!valid && subSelect) {
+    subSelect.focus();
+  }
+  return valid;
 }
 
 function sharedNetworkDetailStatus(detail) {
@@ -3193,16 +3964,28 @@ function resolveOrderRegisteredNode(order) {
     if (nodeName) return { nodeId, nodeName };
   }
 
-  // 2. Si nodeId estaba vacío, buscar por nodeName, town o detailLocation
-  const candidateName = (nodeName || order.town || order.detailLocation || '').trim().toLowerCase();
-  if (candidateName) {
-    const nd = (state.nodes || []).find(n => !n.deletedAt && (
-      (n.name || '').trim().toLowerCase() === candidateName ||
-      (n.town || '').trim().toLowerCase() === candidateName ||
-      candidateName.includes((n.name || '').trim().toLowerCase())
-    ));
+  // 2. Si nodeId estaba vacío, buscar por nodeName, town, nodeCode o formato "CODIGO · PUEBLO"
+  const normTxt = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const rawCombined = String(nodeName || order.town || order.nodeCode || order.detailLocation || '').trim();
+  const splitParts = rawCombined.split(/[·|]/).map(normTxt).filter(Boolean);
+  const candidateName = normTxt(rawCombined);
+  const townHint = normTxt(order.town || (splitParts.length > 1 ? splitParts[splitParts.length - 1] : '') || '');
+  const codeHint = normTxt(order.nodeCode || (splitParts.length > 1 ? splitParts[0] : '') || '');
+  if (candidateName || townHint || codeHint) {
+    const nd = (state.nodes || []).find(n => {
+      if (!n || n.deletedAt) return false;
+      const nName = normTxt(n.name);
+      const nTown = normTxt(n.town);
+      const nCode = normTxt(n.nodeCode);
+      const nLabel = typeof getNodeLabel === 'function' ? normTxt(getNodeLabel(n)) : '';
+      return (nName && (nName === candidateName || nName === townHint || candidateName.includes(nName))) ||
+        (nTown && (nTown === candidateName || nTown === townHint || candidateName.includes(nTown))) ||
+        (nLabel && nLabel === candidateName) ||
+        (nCode && codeHint && nCode === codeHint) ||
+        (nCode && !townHint && nCode === candidateName);
+    });
     if (nd) {
-      const label = typeof getNodeLabel === 'function' ? getNodeLabel(nd) : (nd.name || nd.id);
+      const label = typeof getNodeLabel === 'function' ? getNodeLabel(nd) : (nd.name || nd.town || nd.nodeCode || nd.id);
       return { nodeId: String(nd.id), nodeName: label };
     }
   }
@@ -3386,7 +4169,10 @@ function openInsertPhysicalRecordModal(orderId, refreshCallback) {
   categories.forEach(([catId, catLabel]) => {
     catHtml += `<option value="${escapeHtml(catId)}">${escapeHtml(catLabel)}</option>`;
   });
-  if (catSelect) catSelect.innerHTML = catHtml;
+  if (catSelect) {
+    catSelect.innerHTML = catHtml;
+    syncWirelessCategorySelector(catSelect, '');
+  }
 
   // Determine proposal / derivation status
   const physStatus = typeof getPhysicalDerivationStatus === 'function' ? getPhysicalDerivationStatus(order) : { pending: false };
@@ -3408,7 +4194,10 @@ function openInsertPhysicalRecordModal(orderId, refreshCallback) {
     const canConfirm = physStatus.proposedBy === 'soporte' ? (isAtencion || isAdmin) : (isSoporte || isAdmin);
     const prop = order.physicalProposal || {};
 
-    if (catSelect) catSelect.value = prop.category || 'otro';
+    if (catSelect) {
+      catSelect.value = prop.category || 'otro';
+      syncWirelessCategorySelector(catSelect, prop.category || 'otro');
+    }
     if (prioritySelect) prioritySelect.value = prop.priority || order.priority || 'media';
     const rawDesc = prop.description || physStatus.note || '';
     if (descText) descText.value = extractCleanPhysicalDescription(rawDesc);
@@ -3441,7 +4230,7 @@ function openInsertPhysicalRecordModal(orderId, refreshCallback) {
         noticeEl.style.borderColor = '#bfdbfe';
         noticeEl.style.borderLeftColor = '#3b82f6';
         noticeEl.style.color = '#1e40af';
-        noticeEl.innerHTML = `<strong>⏳ Esperando acuerdo:</strong> Propuesta enviada a contraparte para registrar en <strong>${escapeHtml(registeredNode.nodeName)}</strong>.`;
+        noticeEl.innerHTML = `<strong>Esperando acuerdo:</strong> Propuesta enviada a contraparte para registrar en <strong>${escapeHtml(registeredNode.nodeName)}</strong>.`;
       }
       if (saveBtn) {
         saveBtn.disabled = true;
@@ -3449,7 +4238,7 @@ function openInsertPhysicalRecordModal(orderId, refreshCallback) {
         saveBtn.style.background = '#94a3b8';
         saveBtn.style.borderColor = '#64748b';
       }
-      if (saveLabel) saveLabel.textContent = '⏳ Esperando acuerdo';
+      if (saveLabel) saveLabel.textContent = 'Esperando acuerdo';
       if (rejectBtn) rejectBtn.style.display = 'none';
     }
   } else {
@@ -3500,6 +4289,10 @@ async function saveInsertedPhysicalRecord() {
   const equipmentName = '';
 
   const category = document.getElementById('insert-phys-category')?.value || 'otro';
+  if (!validateWirelessCategorySelector('insert-phys-category')) {
+    notify('Indica si la antena inalámbrica debe ser completa o es inalámbrica a propósito.', 'warn');
+    return;
+  }
   const priority = document.getElementById('insert-phys-priority')?.value || 'media';
   const rawDescription = document.getElementById('insert-phys-description')?.value.trim() || '';
   const description = extractCleanPhysicalDescription(rawDescription);
@@ -3544,20 +4337,22 @@ async function saveInsertedPhysicalRecord() {
       id: typeof generateId === 'function' ? generateId() : ('ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
       detailKind: 'physical',
       category: category,
-      title: description.length > 80 ? (description.slice(0, 77) + '...') : description,
+      title: [categoryLabel, description].filter(Boolean).join(' — '),
       description: description,
       priority: priority,
       visitType: 'comunidad', // Forzosamente en el pueblo
       equipmentId: '', // NO antena
       equipmentName: '',
       nodeId: nodeId || '',
+      nodeCode: nd?.nodeCode || order?.nodeCode || '',
       nodeName: nodeName,
-      region: nd?.region || (order ? order.region : '') || '',
+      town: nd?.town || order?.town || nodeName,
+      region: nd?.region || nd?.zone || (order ? order.region : '') || '',
       detailLocation: nd?.location || (order ? order.detailLocation : '') || nodeName,
       lat: nd?.lat || (order ? order.lat : '') || '',
       lng: nd?.lng || (order ? order.lng : '') || '',
-      clientName: '',
-      clientPhone: '',
+      clientName: order?.clientName || '',
+      clientPhone: order?.clientPhone || '',
       assignedUserId: '', // No se asigna a nadie para resolver
       assignedUserName: '',
       status: 'pendiente',
@@ -3706,7 +4501,7 @@ async function sendSharedNetworkToPhysical(id,refreshName) {
     id: typeof generateId === 'function' ? generateId() : ('ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
     detailKind: 'physical',
     category: 'otro',
-    title: note.length > 80 ? (note.slice(0, 77) + '...') : note,
+    title: note,
     description: note,
     priority: detail.priority || 'media',
     visitType: 'comunidad',
@@ -3714,10 +4509,11 @@ async function sendSharedNetworkToPhysical(id,refreshName) {
     equipmentName: '',
     nodeId: nodeId,
     nodeName: nodeName,
+    town: detail.town || nodeName,
     region: detail.region || '',
     detailLocation: detail.detailLocation || nodeName,
-    clientName: '',
-    clientPhone: '',
+    clientName: detail.clientName || '',
+    clientPhone: detail.clientPhone || '',
     assignedUserId: '', // No se asigna a nadie para resolver
     assignedUserName: '',
     status: 'pendiente',
@@ -3780,8 +4576,9 @@ function copySharedNetworkDetail(id) {
 
 function getWorkOrderFolio(order) {
   const isNetwork = order?.detailKind === 'network' || /_red$|^red_/.test(String(order?.category || ''));
-  const prefix = isNetwork ? 'RED' : (order?.category === 'instalacion' ? 'NEW' : 'DET');
-  if (order?.folio) return String(order.folio).replace(/^(DET|NEW|RED)-/i, `${prefix}-`);
+  const isResidentialInstallation = order?.detailKind === 'residential' && order?.category === 'instalacion_residencial';
+  const prefix = isNetwork ? 'RED' : (isResidentialInstallation ? 'NEWR' : (order?.category === 'instalacion' ? 'NEW' : 'DET'));
+  if (order?.folio) return String(order.folio).replace(/^(DET|NEW|NEWR|RED)-/i, `${prefix}-`);
   const source = String(order?.id || order?.createdAt || 'detalle');
   let hash = 0;
   for (let index = 0; index < source.length; index += 1) {
@@ -4229,15 +5026,14 @@ function showRightScreenNotification({
 
   const iconSvg = icons[type] || '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>';
   const timeStr = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-  const netRefBadge = typeof renderNotificationNetworkRef === 'function'
-    ? renderNotificationNetworkRef({ orderId, networkOrderId, networkOrderFolio, originNetworkFolio, url, title, message, type })
-    : '';
+  const cleanTitle = String(title || '').replace(/\s+en\s+RED-[A-Za-z0-9_-]+/gi, '').replace(/\bRED-[A-Za-z0-9_-]+\b/gi, '').trim() || title;
+  const netRefBadge = renderNotificationNetworkRef({ title: cleanTitle, message, type, url, orderId, networkOrderId, networkOrderFolio, originNetworkFolio });
 
   toast.innerHTML = `
     <div class="netops-toast-icon">${iconSvg}</div>
     <div class="netops-toast-content">
       <div class="netops-toast-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <span>${escapeHtml(title)}</span>
+        <span>${escapeHtml(cleanTitle)}</span>
         ${netRefBadge}
       </div>
       <div class="netops-toast-msg">${escapeHtml(message)}</div>
@@ -4306,14 +5102,56 @@ function requestNotificationPermissionOnce() {
                     (document.body && document.body.classList.contains('plan-technician-view'));
   if (isTecnico) return;
   if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission === 'granted') {
+    void syncWebPushSubscription();
+    return;
+  }
   if (Notification.permission === 'default') {
     try {
       Notification.requestPermission().then(perm => {
-        if (perm === 'granted') {
-          console.log('Permiso de notificaciones concedido.');
-        }
+        if (perm === 'granted') void syncWebPushSubscription();
       }).catch(() => {});
     } catch(e) {}
+  }
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function syncWebPushSubscription() {
+  try {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+    if (!localStorage.getItem('user')) return false;
+    const apiBase = typeof API === 'string' ? API : '';
+    const keyRes = await fetch(`${apiBase}/api/push/public-key`, { cache: 'no-store' });
+    const keyData = await keyRes.json().catch(() => ({}));
+    if (!keyRes.ok || !keyData.enabled || !keyData.publicKey) return false;
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg?.pushManager) return false;
+    let subscription = await reg.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+      });
+    }
+    if (!subscription) return false;
+    await fetch(`${apiBase}/api/push/subscribe`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: subscription.toJSON ? subscription.toJSON() : subscription })
+    });
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -4322,6 +5160,7 @@ function initServiceWorker() {
   try {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
     navigator.serviceWorker.register('/sw.js', {updateViaCache:'none'}).then(() => {
+      void syncWebPushSubscription();
       navigator.serviceWorker.addEventListener('message', (event) => {
         const data = event?.data;
         if (data && data.type === 'NETOPS_OPEN_NOTIFICATION_TARGET') {
@@ -4849,7 +5688,10 @@ function resolveUserAreaRole(userId, userName, explicitRole = '') {
       (uUser && (idTokens.includes(uUser) || nameTokens.includes(uUser) || nameTokens.some(t => t.includes(uUser) || uUser.includes(t))));
   };
 
-  if (attentionList.some(matchesEntry)) return 'atencion_clientes';
+  if (attentionList.some(u => {
+    const r = String(u?.role || '').trim().toLowerCase();
+    return (!r || r === 'atencion_clientes' || r === 'atencion') && matchesEntry(u);
+  })) return 'atencion_clientes';
   const matchedSupport = supportList.find(matchesEntry);
   if (matchedSupport) {
     const sRole = String(matchedSupport.role || '').trim().toLowerCase();
@@ -4878,11 +5720,21 @@ function getOrderAssignedAreaRole(order) {
 function isNetworkSupportToAttention(order) {
   if (!order) return false;
   if (typeof order.sentToAttention === 'boolean') return order.sentToAttention;
-  const assignedArea = getOrderAssignedAreaRole(order);
-  if (assignedArea === 'atencion_clientes') return true;
-  if (assignedArea === 'soporte') return false;
+  // El área destino se define por el ORIGEN del detalle (quién lo creó / a quién se dirigió),
+  // nunca por quien lo esté revisando, para evitar que un caso de Atención aparezca como de Soporte o viceversa.
   if (order.targetRole === 'atencion_clientes' || order.targetRole === 'atencion') return true;
   if (order.targetRole === 'soporte') return false;
+  if (order.originRole === 'soporte') return true;
+  if (order.originRole === 'atencion_clientes' || order.originRole === 'atencion') return false;
+  const originCreatorRole = String(order.createdByRole || '').toLowerCase();
+  if (originCreatorRole === 'soporte') return true;
+  if (originCreatorRole === 'atencion_clientes' || originCreatorRole === 'atencion') return false;
+  const creatorArea = resolveUserAreaRole(order.createdById, order.createdByName || order.createdByUsername);
+  if (creatorArea === 'soporte') return true;
+  if (creatorArea === 'atencion_clientes') return false;
+  const assignedArea = resolveUserAreaRole(order.assignedUserId, order.assignedUserName, order.assignedUserRole);
+  if (assignedArea === 'atencion_clientes') return true;
+  if (assignedArea === 'soporte') return false;
   // Si tiene usuario asignado y existe catálogo de usuarios de soporte, pero NO está en soporte, pertenece a Atención
   const hasAssignee = Boolean(String(order.assignedUserId || '').trim() || String(order.assignedUserName || '').trim());
   if (hasAssignee) {
@@ -5090,21 +5942,36 @@ window.setNotificationVolume = setNotificationVolume;
 window.updateNotificationVolume = updateNotificationVolume;
 window.testNotificationVolume = testNotificationVolume;
 
+// Área que debe atender/resolver el detalle de red (según su origen).
+function getNetworkOrderTargetArea(order) {
+  return isNetworkSupportToAttention(order) ? 'atencion_clientes' : 'soporte';
+}
+
+// ¿El usuario pertenece al área que debe resolver el detalle? (admin siempre puede)
+function userCanActOnNetworkTarget(order, user = getCurrentUser()) {
+  const uRole = (typeof normalizeRole === 'function' ? normalizeRole(user?.role) : String(user?.role || '')).trim().toLowerCase();
+  if (uRole === 'administrador' || uRole === 'admin') return true;
+  const target = getNetworkOrderTargetArea(order);
+  if (target === 'atencion_clientes') return uRole === 'atencion_clientes' || uRole === 'atencion';
+  return uRole === 'soporte';
+}
+window.getNetworkOrderTargetArea = getNetworkOrderTargetArea;
+window.userCanActOnNetworkTarget = userCanActOnNetworkTarget;
+
 function canUserRetakeNetworkOrder(order, user = getCurrentUser()) {
   if (!order || order.detailKind !== 'network') return false;
   if (order.status === 'completada' || order.status === 'no_realizado') return false;
   const u = user || (typeof getCurrentUser === 'function' ? getCurrentUser() : null);
   const uRole = (typeof normalizeRole === 'function' ? normalizeRole(u?.role) : String(u?.role || '')).trim().toLowerCase();
   const isAdmin = uRole === 'administrador' || uRole === 'admin';
-  if (isAdmin) return true;
+  if (isAdmin) return !isOrderAssignedToUser(order, u) || !order.reviewOpenedById || String(order.reviewOpenedById) !== String(u?.id || '');
 
   const isSoporte = uRole === 'soporte';
   const isAtencion = uRole === 'atencion_clientes' || uRole === 'atencion';
   if (!isSoporte && !isAtencion) return false;
 
-  const assignedArea = getOrderAssignedAreaRole(order);
-  const isSentToAttention = isNetworkSupportToAttention(order);
-  const targetArea = assignedArea || (isSentToAttention ? 'atencion_clientes' : 'soporte');
+  // Atención nunca retoma un detalle que viene de Atención; Soporte nunca uno que viene de Soporte.
+  const targetArea = getNetworkOrderTargetArea(order);
 
   // Regla estricta: Solo admin o usuarios de la MISMA ÁREA a la que fue asignado el caso pueden retomarlo
   if (targetArea === 'atencion_clientes') {
@@ -5117,8 +5984,8 @@ function canUserRetakeNetworkOrder(order, user = getCurrentUser()) {
   const isAssignedToMe = isOrderAssignedToUser(order, u);
   const hasAssignee = Boolean(String(order.assignedUserId || '').trim() || String(order.assignedUserName || '').trim());
 
-  // Verificación adicional por catálogo de área cuando hay un asignado explícito
-  if (hasAssignee) {
+  // (Se permite retomar aunque el asignado previo sea de otra área: así se corrige una asignación incorrecta)
+  if (false && hasAssignee) {
     const { supportList, attentionList } = getKnownUsersByArea();
     const cleanText = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
     const idTokens = String(order.assignedUserId || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -5258,6 +6125,7 @@ function broadcastNetworkOrderChange(order, transition, extraMeta = {}) {
         detailKind: order.detailKind || 'network',
         clientName: order.clientName || '',
         town: order.town || order.nodeName || '',
+        description: order.description || '',
         title: order.title || order.description || '',
         category: order.category || '',
         targetRole: order.targetRole || '',
@@ -5293,6 +6161,19 @@ function broadcastNetworkOrderChange(order, transition, extraMeta = {}) {
   } catch (err) {
     console.warn('broadcastNetworkOrderChange error:', err);
   }
+}
+
+function formatOrderNotifContext(order, extra = '') {
+  if (!order) return extra || '';
+  const client = String(order.clientName || '').trim();
+  const place = String(order.town || order.nodeName || order.equipmentName || order.detailLocation || '').trim();
+  const rawDetail = (typeof getWorkOrderRequestedText === 'function' ? getWorkOrderRequestedText(order, '') : '')
+    || String(order.description || order.title || '').trim();
+  const snippet = rawDetail && !/^(detalle|detalle resuelto\.?|detalle concluido\.?)$/i.test(rawDetail)
+    ? (rawDetail.length > 80 ? rawDetail.slice(0, 77) + '...' : rawDetail)
+    : '';
+  const base = [client ? `Cliente: ${client}` : '', place ? `Pueblo: ${place}` : ''].filter(Boolean).join(' · ');
+  return [base, snippet ? `Detalle: ${snippet}` : '', extra].filter(Boolean).join(' · ');
 }
 
 function handleNetworkOrderEvent(payload) {
@@ -5333,7 +6214,7 @@ function handleNetworkOrderEvent(payload) {
 
   // Refrescar vistas activas en tiempo real
   if (typeof loadOrderPage === 'function') {
-    loadOrderPage();
+    loadOrderPage({ silent: true });
   } else if (typeof renderWOs === 'function') {
     renderWOs();
   }
@@ -5372,16 +6253,18 @@ function handleNetworkOrderEvent(payload) {
 
   const actor = payload.byName || order.reviewOpenedByName || (isSupportToAttention ? 'Atención a clientes' : 'Soporte técnico');
 
-  // Regla institucional: Notificaciones únicamente para quien reciba y envíe (involucrados en el detalle).
-  // Administrador tiene acceso a todas en el buzón/centro pero NO recibe avisos activos emergentes a menos que esté involucrado.
+  // Regla de notificaciones:
+  // 1. Admin recibe en buzón; solo ve emergentes si está involucrado/asignado.
+  // 2. Para los demás usuarios: solo notificar cuando hay mensaje nuevo, cuando se les asigna un detalle nuevo
+  //    o cuando ocurre algún movimiento en un detalle ya asignado a ellos (o donde participan/crearon).
   const isAdmin = userHasRole('administrador', 'admin');
   if (order.detailKind === 'network') {
     if (isAdmin && !isUserInvolvedInReport) {
       if (typeof addNotificationToInbox === 'function' && transition !== 'network_reminder') {
         const folio = order.folio || (order.id ? (String(order.id).startsWith('RED-') ? order.id : `RED-${order.id}`) : 'Detalle');
         addNotificationToInbox({
-          title: `Actualización en ${folio}`,
-          message: `${actor}: ${order.title || 'Actualización de orden'}`,
+          title: 'Actualización de detalle',
+          message: formatOrderNotifContext(order, `${actor}`),
           type: transition,
           orderId: order.id,
           createdAt: new Date().toISOString()
@@ -5389,17 +6272,20 @@ function handleNetworkOrderEvent(payload) {
       }
       return;
     }
-    if (!isAdmin && hasAssignment && !isUserInvolvedInReport) {
+    const isNewGeneralForMyArea = transition === 'new_order' && !hasAssignment && !isOwnCreator &&
+      (isSupportToAttention ? isAtencion : isSoporte);
+    if (!isAdmin && !isUserInvolvedInReport && !isNewGeneralForMyArea) {
       return;
     }
   }
 
   if (transition === 'new_order') {
+    const ctx = formatOrderNotifContext(order);
     if (order.detailKind === 'physical') {
       if (!isOwnCreator && (isSoporte || userHasRole('tecnico'))) {
         notifyNetworkDetailEvent({
         title: 'Nuevo detalle físico',
-        message: `${order.town || 'General'} · Pendiente de atención técnica.`,
+        message: ctx || `${order.town || 'General'} · Pendiente de atención técnica.`,
         type: 'new_order',
         orderId: order.id
         ,
@@ -5412,7 +6298,7 @@ function handleNetworkOrderEvent(payload) {
         if (shouldNotify) {
           notifyNetworkDetailEvent({
         title: 'Nuevo requerimiento',
-        message: `${actor} envió un requerimiento de red.`,
+        message: formatOrderNotifContext(order, `${actor} envió un requerimiento`),
         type: 'new_order',
         orderId: order.id
           ,
@@ -5426,7 +6312,7 @@ function handleNetworkOrderEvent(payload) {
         if (shouldNotify) {
           notifyNetworkDetailEvent({
         title: 'Nuevo reporte de red',
-        message: `${actor} reportó una incidencia de red.`,
+        message: formatOrderNotifContext(order, `${actor} reportó incidencia`),
         type: 'new_order',
         orderId: order.id
           ,
@@ -5441,7 +6327,7 @@ function handleNetworkOrderEvent(payload) {
     if (shouldNotify) {
       notifyNetworkDetailEvent({
         title: 'Atención iniciada',
-        message: `${actor} inició la atención de este detalle.`,
+        message: formatOrderNotifContext(order, `${actor} inició atención`),
         type: 'attending',
         orderId: order.id
       ,
@@ -5455,7 +6341,7 @@ function handleNetworkOrderEvent(payload) {
       if (shouldNotify) {
         notifyNetworkDetailEvent({
         title: 'Requerimiento respondido',
-        message: `${actor} resolvió este detalle.`,
+        message: formatOrderNotifContext(order, `${actor} resolvió`),
         type: 'resolved',
         orderId: order.id
         ,
@@ -5468,7 +6354,7 @@ function handleNetworkOrderEvent(payload) {
       if (shouldNotify) {
         notifyNetworkDetailEvent({
         title: 'Reporte resuelto',
-        message: `${actor} resolvió este detalle.`,
+        message: formatOrderNotifContext(order, `${actor} resolvió`),
         type: 'resolved',
         orderId: order.id
         ,
@@ -5482,7 +6368,7 @@ function handleNetworkOrderEvent(payload) {
       if (shouldNotify) {
         notifyNetworkDetailEvent({
         title: 'Requerimiento devuelto',
-        message: `${actor} devolvió este detalle para revisión.`,
+        message: formatOrderNotifContext(order, `${actor} devolvió para revisión`),
         type: 'returned',
         orderId: order.id
         ,
@@ -5494,7 +6380,7 @@ function handleNetworkOrderEvent(payload) {
       if (shouldNotify) {
         notifyNetworkDetailEvent({
         title: 'Reporte devuelto',
-        message: `${actor} devolvió este detalle para revisión.`,
+        message: formatOrderNotifContext(order, `${actor} devolvió para revisión`),
         type: 'returned',
         orderId: order.id
         ,
@@ -5508,7 +6394,7 @@ function handleNetworkOrderEvent(payload) {
       if (shouldNotify) {
         notifyNetworkDetailEvent({
         title: 'Requerimiento concluido',
-        message: `${actor} concluyó este detalle.`,
+        message: formatOrderNotifContext(order, `${actor} concluyó`),
         type: 'confirmed',
         orderId: order.id
         ,
@@ -5520,7 +6406,7 @@ function handleNetworkOrderEvent(payload) {
       if (shouldNotify) {
         notifyNetworkDetailEvent({
         title: 'Reporte concluido',
-        message: `${actor} concluyó este detalle.`,
+        message: formatOrderNotifContext(order, `${actor} concluyó`),
         type: 'confirmed',
         orderId: order.id
         ,
@@ -5544,10 +6430,9 @@ function handleNetworkOrderEvent(payload) {
     if (shouldNotify) {
       notifyNetworkDetailEvent({
         title: 'Reporte no realizable',
-        message: `${actor} notificó que no es posible resolver este reporte.`,
+        message: formatOrderNotifContext(order, `${actor} reportó no realizable`),
         type: 'unresolvable',
-        orderId: order.id
-      ,
+        orderId: order.id,
         force: true
       });
     }
@@ -5609,7 +6494,7 @@ function handleNetworkOrderEvent(payload) {
     if (shouldNotify) {
       notifyNetworkDetailEvent({
         title: 'Propuesta a detalles físicos',
-        message: `${actor} propuso enviar este caso a detalles físicos. Requiere tu confirmación.`,
+        message: formatOrderNotifContext(order, `${actor} propuso pase a físicos`),
         type: 'physical_proposed',
         orderId: order.id,
         force: true
@@ -5619,7 +6504,7 @@ function handleNetworkOrderEvent(payload) {
     if (isSoporte || isAtencion || userHasRole('tecnico')) {
       notifyNetworkDetailEvent({
         title: 'Derivado a detalle físico',
-        message: `${actor} confirmó el pase de este detalle a trabajo en campo.`,
+        message: formatOrderNotifContext(order, `${actor} confirmó pase a campo`),
         type: 'sent_to_physical',
         orderId: order.id,
         force: true
@@ -5656,8 +6541,8 @@ function handleNetworkOrderEvent(payload) {
       const msgEventId = payload.messageId || latestChat?.id || ('msg_' + (payload.timestamp || Date.now()));
       if (shouldNotify) {
         notifyNetworkDetailEvent({
-          title: `Mensaje en ${folio}`,
-          message: `${sender}: ${textPreview}`,
+          title: 'Mensaje nuevo',
+          message: formatOrderNotifContext(order, `${sender}: ${textPreview}`),
           type: 'chat_message',
           orderId: order.id,
           eventId: msgEventId,
@@ -5670,23 +6555,39 @@ function handleNetworkOrderEvent(payload) {
         updateOrderChatLive(syncedOrder || order);
       }
     }
+  } else if (transition === 'reassigned' && payload.byUserId !== user.id) {
+    if (isAssignedToMe) {
+      notifyNetworkDetailEvent({
+        title: 'Nuevo detalle asignado',
+        message: formatOrderNotifContext(order, `${actor} te asignó este detalle`),
+        type: 'reassigned',
+        orderId: order.id,
+        force: true
+      });
+    } else if (isPrevAssignee || isUserInvolvedInReport) {
+      notifyNetworkDetailEvent({
+        title: 'Detalle reasignado',
+        message: formatOrderNotifContext(order, `${actor} reasignó a ${order.assignedUserName || 'otro integrante'}`),
+        type: 'reassigned',
+        orderId: order.id,
+        force: true
+      });
+    }
   } else if (transition === 'retaken' && payload.byUserId !== user.id) {
     if (isPrevAssignee) {
       notifyNetworkDetailEvent({
         title: 'Reporte retomado',
-        message: `${actor} retomó la atención del reporte que tenías asignado.`,
+        message: formatOrderNotifContext(order, `${actor} retomó el caso que tenías asignado`),
         type: 'retaken',
-        orderId: order.id
-      ,
+        orderId: order.id,
         force: true
       });
-    } else if (isUserInvolvedInReport || isSoporte) {
+    } else if (isUserInvolvedInReport) {
       notifyNetworkDetailEvent({
         title: 'Reporte retomado',
-        message: `${actor} retomó la atención de este reporte.`,
+        message: formatOrderNotifContext(order, `${actor} retomó el caso`),
         type: 'retaken',
-        orderId: order.id
-      ,
+        orderId: order.id,
         force: true
       });
     }
@@ -5704,6 +6605,7 @@ async function checkNetworkOrderNotifications() {
     const res = await fetchDataPage('operations', {
       detailKind: 'network',
       windowed: '1',
+      bgPoll: '1',
       limit: 30,
       sort: 'newest',
       __backgroundPoll: true
@@ -5805,7 +6707,7 @@ async function checkNetworkOrderNotifications() {
           if (shouldNotifyNew) {
             notifyNetworkDetailEvent({
               title: isSupportToAttention ? 'Nuevo requerimiento' : 'Nuevo reporte de red',
-              message: `${client ? client + ' · ' : ''}${place}`,
+              message: formatOrderNotifContext(order),
               type: 'new_order',
               orderId: order.id
             });
@@ -5868,8 +6770,8 @@ async function checkNetworkOrderNotifications() {
             const rawText = latestChat.note || (hasPhoto ? 'Imagen adjunta' : 'Nuevo mensaje');
             const preview = rawText.length > 65 ? rawText.slice(0, 62) + '...' : rawText;
             notifyNetworkDetailEvent({
-              title: `Mensaje en ${folio}`,
-              message: `${latestChat.byName || 'Usuario'}: ${preview}`,
+              title: 'Mensaje nuevo',
+              message: formatOrderNotifContext(order, `${latestChat.byName || 'Usuario'}: ${preview}`),
               type: 'chat_message',
               orderId: order.id,
               eventId: latestChatId,
@@ -5879,22 +6781,33 @@ async function checkNetworkOrderNotifications() {
         }
 
         const isOwnUpdater = (order.updatedById && order.updatedById === user.id) || (order.updatedByUsername && order.updatedByUsername === user.username);
-        const clientLabel = (client && client.trim().length > 1 && !['cliente', 'atención a clientes'].includes(client.trim().toLowerCase())) ? ` · ${client.trim()}` : '';
-
+        const isInvolvedPoll = isAssignedToMe || isCreatedByMe || (typeof isUserInCase === 'function' && isUserInCase(order, user));
+        const wasAssignedToMePrev = Boolean(
+          prev.assignedUserId && (
+            String(prev.assignedUserId).toLowerCase().includes(String(user.id || '').toLowerCase()) ||
+            (user.username && String(prev.assignedUserId).toLowerCase().includes(String(user.username).toLowerCase()))
+          )
+        );
         const orderTime = new Date(order.updatedAt || order.createdAt || now).getTime();
         const isHappeningNow = Math.abs(now - orderTime) <= 25000;
-        if (isHappeningNow && !isOwnUpdater && prev.assignedUserId === user.id && order.assignedUserId && order.assignedUserId !== user.id) {
+        if (isHappeningNow && !isOwnUpdater && isAssignedToMe && !wasAssignedToMePrev) {
+          notifyNetworkDetailEvent({
+            title: 'Nuevo detalle asignado',
+            message: formatOrderNotifContext(order, 'Se te asignó este detalle'),
+            type: 'reassigned',
+            orderId: order.id
+          });
+        } else if (isHappeningNow && !isOwnUpdater && wasAssignedToMePrev && order.assignedUserId && !isAssignedToMe) {
           const actor = order.assignedUserName || order.reviewOpenedByName || 'Personal de soporte';
           notifyNetworkDetailEvent({
-        title: 'Reporte retomado',
-        message: `${actor} retomó la atención del reporte que tenías asignado.`,
-        type: 'retaken',
-        orderId: order.id
-          
-      });
+            title: 'Detalle reasignado',
+            message: formatOrderNotifContext(order, `${actor} asumió la atención del detalle que tenías asignado`),
+            type: 'retaken',
+            orderId: order.id
+          });
         }
 
-        if (isHappeningNow && !isOwnUpdater && prev.status !== currentStatus) {
+        if (isHappeningNow && !isOwnUpdater && prev.status !== currentStatus && isInvolvedPoll) {
           if (currentStatus === 'en_revision' && oldStatus !== 'en_revision') {
             const hasCreator = !!(order.createdById || order.createdByName || order.createdByUsername);
             const shouldNotifyAttending = isSupportToAttention
@@ -5904,7 +6817,7 @@ async function checkNetworkOrderNotifications() {
               const actor = order.reviewOpenedByName || (isSupportToAttention ? 'Atención a clientes' : 'Soporte técnico');
               notifyNetworkDetailEvent({
         title: 'Atención iniciada',
-        message: `${actor} está atendiendo este detalle.`,
+        message: formatOrderNotifContext(order, `${actor} está atendiendo`),
         type: 'attending',
         orderId: order.id
               
@@ -5916,9 +6829,10 @@ async function checkNetworkOrderNotifications() {
               ? userHasRole('administrador', 'admin', 'soporte')
               : (hasCreator ? isCreatedByMe : userHasRole('atencion_clientes'));
             if (shouldNotifyResolved) {
+              const resolver = order.technicianReport?.completedByName || order.attentionSolvedByName || order.completedByName || '';
               notifyNetworkDetailEvent({
         title: isSupportToAttention ? 'Requerimiento respondido' : 'Reporte resuelto',
-        message: 'Detalle resuelto.',
+        message: formatOrderNotifContext(order, resolver ? `Resuelto por ${resolver}` : 'Listo para confirmar'),
         type: 'resolved',
         orderId: order.id
               
@@ -5929,7 +6843,7 @@ async function checkNetworkOrderNotifications() {
             if (shouldNotifyReturned) {
               notifyNetworkDetailEvent({
         title: 'Reporte devuelto',
-        message: 'Detalle devuelto para revisión.',
+        message: formatOrderNotifContext(order, 'Devuelto para revisión'),
         type: 'returned',
         orderId: order.id
               
@@ -5942,9 +6856,9 @@ async function checkNetworkOrderNotifications() {
             if (shouldNotifyUnres) {
               notifyNetworkDetailEvent({
                 title: 'Reporte no realizable',
-                message: isSupportToAttention
-                  ? 'Atención notificó que no es posible realizar este requerimiento. Confirma para concluir.'
-                  : 'Soporte notificó que no es posible resolver este reporte. Confirma para concluir.',
+                message: formatOrderNotifContext(order, isSupportToAttention
+                  ? 'Atención notificó no realizable'
+                  : 'Soporte notificó no realizable'),
                 type: 'unresolvable',
                 orderId: order.id
               });
@@ -5956,7 +6870,7 @@ async function checkNetworkOrderNotifications() {
             if (shouldNotifyConfirmed) {
               notifyNetworkDetailEvent({
         title: isSupportToAttention ? 'Requerimiento concluido' : 'Reporte concluido',
-        message: 'Detalle concluido.',
+        message: formatOrderNotifContext(order, 'Concluido'),
         type: 'confirmed',
         orderId: order.id
               
@@ -5969,7 +6883,7 @@ async function checkNetworkOrderNotifications() {
             if (shouldNotifyReopened) {
               notifyNetworkDetailEvent({
         title: isSupportToAttention ? 'Requerimiento reabierto' : 'Reporte reabierto',
-        message: 'Detalle reabierto para atención.',
+        message: formatOrderNotifContext(order, 'Reabierto para atención'),
         type: 'reopened',
         orderId: order.id
               
@@ -5985,7 +6899,7 @@ async function checkNetworkOrderNotifications() {
       // Auto-actualizar la vista sin necesidad de recargar la página
       if (!isFirstSessionPoll) {
         if (typeof loadOrderPage === 'function') {
-          loadOrderPage();
+          loadOrderPage({ silent: true });
         } else if (typeof renderWOs === 'function') {
           renderWOs();
         }
@@ -6033,8 +6947,8 @@ function initNetworkNotifications() {
   initServiceWorker();
   requestNotificationPermissionOnce();
 
-  // 3. Poller en segundo plano con Web Worker para que las notificaciones lleguen aun cuando no estén en la página o el navegador esté minimizado/en otra ventana
-  let intervalMs = 4000;
+  // 3. Poller en segundo plano con Web Worker (intervalo equilibrado para no saturar la carga de la página)
+  let intervalMs = 15000;
   const runPoll = () => {
     checkNetworkOrderNotifications();
   };
@@ -6044,7 +6958,7 @@ function initNetworkNotifications() {
   try {
     if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
       const workerBlob = new Blob([
-        'setInterval(function(){ postMessage("tick"); }, 5000);'
+        'setInterval(function(){ postMessage("tick"); }, 30000);'
       ], { type: 'application/javascript' });
       const bgWorker = new Worker(URL.createObjectURL(workerBlob));
       bgWorker.onmessage = () => {
@@ -6059,9 +6973,9 @@ function initNetworkNotifications() {
     clearInterval(_netopsWatcherInterval);
     if (!document.hidden) {
       runPoll();
-      _netopsWatcherInterval = setInterval(runPoll, 4000);
+      _netopsWatcherInterval = setInterval(runPoll, 15000);
     } else {
-      _netopsWatcherInterval = setInterval(runPoll, 6000);
+      _netopsWatcherInterval = setInterval(runPoll, 30000);
     }
   });
 
@@ -6071,6 +6985,10 @@ function initNetworkNotifications() {
 
   // Carga inicial
   setTimeout(runPoll, 800);
+  if (!_notifCloudSyncDone) {
+    _notifCloudSyncDone = true;
+    setTimeout(syncNotificationsInboxFromCloud, 900);
+  }
 }
 
 // Auto-inicialización segura en cualquier página
@@ -7557,8 +8475,481 @@ async function findOrFetchWorkOrder(detailId) {
 
   return null;
 }
+function isLikelyOcrNoiseToken(token) {
+  const t = String(token || '').trim().toUpperCase();
+  if (!t) return true;
+  if (/^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/.test(t)) return true;
+  if (/^[0-9A-F]{12}$/.test(t)) return true;
+  if (/^(TL-|ARCHER|WR\d|DIR-|RT-|HG\d|EG\d|F\d{3}|V\d+\.\d+)/.test(t)) return true;
+  if (/(MBPS|GHZ|MHZ|VER\d|TPLINK|TP-LINK)/.test(t)) return true;
+  // Rechazar repeticiones o ruido de carcasa/perforaciones leídas por OCR (ej. NN0NRNNNONONOROORRNILS)
+  if (/(.)\1{2,}/.test(t) && !/^\d{4,}$/.test(t)) return true;
+  const digitCount = (t.match(/\d/g) || []).length;
+  const letterCount = (t.match(/[A-Z]/g) || []).length;
+  if (digitCount < 4) return true;
+  if (t.length >= 16 && digitCount / t.length < 0.25) return true;
+  if (letterCount > 0 && digitCount / t.length < 0.2) return true;
+  const noisyChars = (t.match(/[ONRIL0]/g) || []).length;
+  if (t.length >= 12 && noisyChars / t.length >= 0.75) return true;
+  return false;
+}
+
+function parseModemSerialFromText(rawText) {
+  const text = String(rawText || '').replace(/\r/g, '\n').trim();
+  if (!text) return '';
+  const labelledRegex = /(?:GPON\s*S\s*[/\\|]?\s*N|PON\s*S\s*[/\\|]?\s*N|S\s*[/\\|]\s*N|SN(?=\s*[:#=-])|SERIAL(?:\s*(?:NO|NUM|NUMBER|ID))?|NO\.?\s*SERIE|SERIE)\s*[:.#=-]*\s*([A-Z0-9][A-Z0-9-]{7,20})/gi;
+  for (const match of text.matchAll(labelledRegex)) {
+    const cleaned = String(match[1] || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (cleaned.length >= 8 && cleaned.length <= 20 && /\d/.test(cleaned) && !isLikelyOcrNoiseToken(cleaned)) {
+      return cleaned;
+    }
+  }
+  const tokens = text.toUpperCase().split(/[\s,;()\[\]{}]+/).map(t => t.replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, ''));
+  const ignore = new Set(['MODEL', 'PASSWORD', 'CLAVE', 'ROUTER', 'MODEM', 'WIFIMEX', 'HTTPS', 'HTTP', 'ADMIN', 'USER', 'WIFI', 'SSID', 'WPA2', 'DEFAULT', 'INPUT', 'OUTPUT', 'POWER', 'CHINA', 'MADE', 'PIN', 'MAC']);
+  const knownPrefix = tokens.find(t => /^(?:ZTEG|HWTC|FHTT|ALCL|VSOL|GPON|MONU|GNXS|TPLK|MERC|TEND|CIGG|HUWA|RTK|HWT)[A-Z0-9]{5,18}$/.test(t) && !isLikelyOcrNoiseToken(t));
+  if (knownPrefix) return knownPrefix;
+  const candidates = tokens.filter(t => t.length >= 10 && t.length <= 18 && /^[A-Z0-9]+$/.test(t) && /[A-Z]/.test(t) && /\d/.test(t) && !ignore.has(t) && !isLikelyOcrNoiseToken(t) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(t));
+  if (candidates.length) {
+    // Priorizar tokens con buena proporción de dígitos (típico en S/N reales como 22570PS006093)
+    candidates.sort((a, b) => {
+      const ratioA = (a.match(/\d/g) || []).length / a.length;
+      const ratioB = (b.match(/\d/g) || []).length / b.length;
+      return ratioB - ratioA || b.length - a.length;
+    });
+    return candidates[0];
+  }
+  return '';
+}
+
+function isValidOptionalIPv4(rawIp) {
+  const ip = String(rawIp || '').trim();
+  if (!ip) return true;
+  const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  return [1, 2, 3, 4].every(idx => {
+    const n = Number(m[idx]);
+    return Number.isInteger(n) && n >= 0 && n <= 255;
+  });
+}
+
+function findDuplicateResidentialModemOrIp({ orderId = '', ip = '', serialNumber = '' } = {}) {
+  const cleanIp = String(ip || '').trim().toLowerCase();
+  const cleanSerial = String(serialNumber || '').trim().toUpperCase();
+  if (cleanIp && !isValidOptionalIPv4(cleanIp)) {
+    return {
+      field: 'ip',
+      reason: 'invalid',
+      message: 'Escribe una dirección IP válida (ej. 192.168.10.25) o déjala vacía.'
+    };
+  }
+  const byId = new Map();
+  if (typeof getGlobalWorkOrdersCache === 'function') {
+    Object.values(getGlobalWorkOrdersCache() || {}).forEach(w => { if (w && w.id) byId.set(w.id, w); });
+  }
+  if (typeof state !== 'undefined' && Array.isArray(state.workOrders)) {
+    state.workOrders.forEach(w => { if (w && w.id) byId.set(w.id, w); });
+  }
+  for (const w of byId.values()) {
+    if (!w || w.deletedAt || w.id === orderId || w.detailKind !== 'residential') continue;
+    const res = w.technicianReport?.residentialInstallation;
+    if (!res || typeof res !== 'object') continue;
+    const otherIp = String(res.ip || '').trim().toLowerCase();
+    const otherSerial = String(res.serialNumber || '').trim().toUpperCase();
+    const folio = res.number || w.folio || (typeof getDetailFolio === 'function' ? getDetailFolio(w) : w.id);
+    const client = res.customerName || w.clientName || 'otro cliente';
+    if (cleanIp && otherIp && cleanIp === otherIp) {
+      return {
+        field: 'ip',
+        reason: 'duplicate',
+        order: w,
+        message: `La IP ${ip.trim()} ya está asignada a ${client} (${folio}). No se puede repetir.`
+      };
+    }
+    if (cleanSerial && otherSerial && cleanSerial === otherSerial) {
+      return {
+        field: 'serialNumber',
+        reason: 'duplicate',
+        order: w,
+        message: `El número de serie ${cleanSerial} ya está registrado en ${client} (${folio}). No se puede repetir.`
+      };
+    }
+  }
+  return null;
+}
+
+function loadTesseractOcrScript() {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(null);
+  if (window.Tesseract && typeof window.Tesseract.recognize === 'function') return Promise.resolve(window.Tesseract);
+  if (window.__netopsTesseractPromise) return window.__netopsTesseractPromise;
+  window.__netopsTesseractPromise = new Promise(resolve => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    script.async = true;
+    let settled = false;
+    const failCleanup = () => {
+      if (settled) return;
+      settled = true;
+      window.__netopsTesseractPromise = null;
+      try { script.remove(); } catch (_) {}
+      resolve(null);
+    };
+    const timer = setTimeout(failCleanup, 10000);
+    script.onload = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
+        resolve(window.Tesseract);
+      } else {
+        window.__netopsTesseractPromise = null;
+        resolve(null);
+      }
+    };
+    script.onerror = () => { clearTimeout(timer); failCleanup(); };
+    document.head.appendChild(script);
+  });
+  return window.__netopsTesseractPromise;
+}
+
+async function detectBarcodeWithVariants(detector, img) {
+  const tryDetect = async (source) => {
+    try {
+      const detected = await detector.detect(source);
+      if (Array.isArray(detected) && detected.length) {
+        const rawValues = detected.map(d => String(d?.rawValue || '').trim()).filter(Boolean);
+        const serialCandidate = rawValues.map(v => parseModemSerialFromText(v)).find(Boolean)
+          || rawValues.find(v => /^[A-Z0-9]{10,20}$/i.test(v) && /[A-Z]/i.test(v) && /\d/.test(v) && !isLikelyOcrNoiseToken(v));
+        if (serialCandidate) {
+          return { serial: String(serialCandidate).trim().toUpperCase(), source: 'barcode', rawText: rawValues.join('\n') };
+        }
+      }
+    } catch (_) {}
+    return null;
+  };
+
+  const direct = await tryDetect(img);
+  if (direct) return direct;
+
+  // Segundo intento en canvas con mayor contraste y escalado para etiquetas pequeñas
+  try {
+    const w = img.naturalWidth || img.width || 800;
+    const h = img.naturalHeight || img.height || 600;
+    const maxDim = 1600;
+    const scale = Math.min(2, maxDim / Math.max(1, Math.max(w, h)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.filter = 'contrast(1.45) grayscale(1)';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const enhanced = await tryDetect(canvas);
+      if (enhanced) return enhanced;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function extractModemSerialFromImage(fileOrDataUrl) {
+  if (!fileOrDataUrl || typeof window === 'undefined') return { serial: '', source: 'none', rawText: '' };
+  const imgSrc = typeof fileOrDataUrl === 'string' ? fileOrDataUrl : URL.createObjectURL(fileOrDataUrl);
+  const cleanupUrl = typeof fileOrDataUrl !== 'string';
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = imgSrc;
+    });
+
+    // 1. Intentar lector nativo de códigos de barras (BarcodeDetector) — instantáneo y funciona sin red
+    if (typeof window.BarcodeDetector === 'function') {
+      try {
+        const detector = new window.BarcodeDetector({
+          formats: ['code_128', 'code_39', 'code_93', 'qr_code', 'data_matrix', 'ean_13', 'itf', 'codabar']
+        });
+        const foundBarcode = await detectBarcodeWithVariants(detector, img);
+        if (foundBarcode) return foundBarcode;
+      } catch (_) {}
+    }
+
+    // 2. Fallback OCR de texto en la etiqueta mediante Tesseract.js en el navegador (requiere conexión inicial para bajar el motor)
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const TesseractLib = await loadTesseractOcrScript();
+    if (!TesseractLib && isOfflineNow) {
+      return { serial: '', source: 'none', rawText: '', offline: true };
+    }
+    if (TesseractLib && typeof TesseractLib.recognize === 'function') {
+      const maxDim = 1400;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width || 800) * scale));
+      canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height || 600) * scale));
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.filter = 'contrast(1.35) grayscale(1)';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const ocrPromise = TesseractLib.recognize(canvas, 'eng');
+        const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(null), 15000));
+        const res = await Promise.race([ocrPromise, timeoutPromise]);
+        const text = String(res?.data?.text || '').trim();
+        const serial = parseModemSerialFromText(text);
+        if (serial) {
+          return { serial, source: 'ocr', rawText: text };
+        }
+      }
+    }
+  } catch (_) {
+  } finally {
+    if (cleanupUrl) {
+      try { URL.revokeObjectURL(imgSrc); } catch (_) {}
+    }
+  }
+  return { serial: '', source: 'none', rawText: '' };
+}
+
+function computeResidentialBillingSchedule(dateInput) {
+  let day = 0;
+  const raw = dateInput instanceof Date ? '' : String(dateInput || '').trim();
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymdMatch) {
+    day = Number(ymdMatch[3]);
+  } else if (dateInput instanceof Date && !Number.isNaN(dateInput.getTime())) {
+    day = dateInput.getDate();
+  } else if (raw) {
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) day = parsed.getDate();
+  }
+  if (!Number.isInteger(day) || day < 1 || day > 31) {
+    day = new Date().getDate();
+  }
+  if (day >= 11 && day <= 25) {
+    return {
+      day,
+      cycle: 'Primer corte',
+      cutoff: '15 AL 20',
+      paymentPeriod: '15 AL 20',
+      paymentDay: 15,
+      cutoffDay: 22,
+      summaryLabel: `Primer corte (alta día ${day}, rango 11–25) · Pago día 15 (15 al 20) · Corte día 22`
+    };
+  }
+  return {
+    day,
+    cycle: 'Segundo corte',
+    cutoff: '1 AL 5',
+    paymentPeriod: '1 AL 5',
+    paymentDay: 1,
+    cutoffDay: 7,
+    summaryLabel: `Segundo corte (alta día ${day}, rango 26–10) · Pago día 1 (1 al 5) · Corte día 7`
+  };
+}
+
+function parseContractDetailsFromText(rawText) {
+  const source = String(rawText || '').trim();
+  if (!source) {
+    return { fields: {}, summaryParts: [], rawText: '' };
+  }
+  const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const lines = source.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const foldedAll = fold(source);
+  const fields = {};
+
+  // 1. Número de serie del módem si viene en el contrato
+  const serial = parseModemSerialFromText(source);
+  if (serial) fields.serialNumber = serial;
+
+  // 2. Fecha en contrato (DD/MM/YYYY o YYYY-MM-DD) para referencia
+  const isoDateMatch = source.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  const latamDateMatch = source.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
+  if (isoDateMatch) {
+    const m = String(isoDateMatch[2]).padStart(2, '0');
+    const d = String(isoDateMatch[3]).padStart(2, '0');
+    if (Number(m) <= 12 && Number(d) <= 31) fields.contractDate = `${isoDateMatch[1]}-${m}-${d}`;
+  } else if (latamDateMatch) {
+    const d = String(latamDateMatch[1]).padStart(2, '0');
+    const m = String(latamDateMatch[2]).padStart(2, '0');
+    if (Number(m) <= 12 && Number(d) <= 31) fields.contractDate = `${latamDateMatch[3]}-${m}-${d}`;
+  }
+
+  // 3. Costo de instalación ($1,500 préstamo vs $2,500 propiedad cliente)
+  const markBefore = `(?:^|[\\s(\\[])(?:[x✓✔■●]|si)\\s*[)\\]]?\\s*`;
+  const markAfter = `\\s*(?:[([]?\\s*[x✓✔■●]\\s*[)\\]]?)`;
+  const has1500 = /\b1[,. ]?500(?:\.00)?\b/.test(foldedAll);
+  const has2500 = /\b2[,. ]?500(?:\.00)?\b/.test(foldedAll);
+  for (const line of lines) {
+    const fl = fold(line);
+    if (/(?:costo|total|monto|instalacion|recibi|nota\s*de\s*pago|pago\s*(?:en\s*)?efectivo)\s*[:\-]/.test(fl)) {
+      const money = line.match(/\$?\s*(1[,.]?500|2[,.]?500|\d{3,5})(?:\.00)?\b/);
+      if (money) {
+        const val = Number(money[1].replace(/[^\d]/g, ''));
+        if (Number.isFinite(val) && val > 0) {
+          fields.installationCost = val;
+          break;
+        }
+      }
+    }
+    const line1500Marked = new RegExp(`${markBefore}\\$?\\s*1[,.]?500|1[,.]?500[^\\n]{0,25}${markAfter}|${markBefore}(?:equipos\\s+en\\s+prestamo|propiedad\\s+de\\s+wifi[-\\s]?mex)`).test(fl);
+    const line2500Marked = new RegExp(`${markBefore}\\$?\\s*2[,.]?500|2[,.]?500[^\\n]{0,25}${markAfter}|${markBefore}equipos\\s+propiedad\\s+del\\s+cliente`).test(fl);
+    if (line1500Marked && !line2500Marked) {
+      fields.installationCost = 1500;
+      break;
+    }
+    if (line2500Marked && !line1500Marked) {
+      fields.installationCost = 2500;
+      break;
+    }
+  }
+  if (fields.installationCost == null) {
+    if (has1500 && !has2500) fields.installationCost = 1500;
+    else if (has2500 && !has1500) fields.installationCost = 2500;
+  }
+
+  // 4. Número de equipos (2 normal vs 4 con Mesh y Switch, o valor numérico explícito)
+  for (const line of lines) {
+    const fl = fold(line);
+    const countMatch = fl.match(/(?:n[o°.]?\s*(?:de\s*)?equipos|cantidad\s*(?:real\s*)?(?:de\s*)?equipos|equipos\s*instalados)\s*[:\-]?\s*(\d{1,2})\b/);
+    if (countMatch) {
+      const n = Number(countMatch[1]);
+      if (Number.isInteger(n) && n >= 1 && n <= 20) {
+        fields.equipmentCount = n;
+        break;
+      }
+    }
+  }
+  if (fields.equipmentCount == null) {
+    const mentionsBoilerplateMesh = /unicamente\s+para\s+los\s+usuarios\s+que\s+ya\s+cuenten\s+con\s+mesh/.test(foldedAll);
+    const hasMarked4 = lines.some(line => {
+      const fl = fold(line);
+      return new RegExp(`${markBefore}(?:4\\s*equipos|con\\s*mesh|mesh\\s*y\\s*switch|mesh|switch)|(?:4\\s*equipos|mesh\\s*y\\s*switch)[^\\n]{0,20}${markAfter}`).test(fl);
+    });
+    const hasMarked2 = lines.some(line => {
+      const fl = fold(line);
+      return new RegExp(`${markBefore}(?:2\\s*equipos|instalacion\\s*normal)|(?:2\\s*equipos|instalacion\\s*normal)[^\\n]{0,20}${markAfter}`).test(fl);
+    });
+    if (hasMarked4 && !hasMarked2) {
+      fields.equipmentCount = 4;
+    } else if (hasMarked2 && !hasMarked4) {
+      fields.equipmentCount = 2;
+    } else if (!mentionsBoilerplateMesh && /\bmesh\b/.test(foldedAll) && /\bswitch\b/.test(foldedAll)) {
+      fields.equipmentCount = 4;
+    } else if (/\blitebeam\b/.test(foldedAll) && /\bmodem\b/.test(foldedAll) && !/\bmesh\b/.test(foldedAll)) {
+      fields.equipmentCount = 2;
+    }
+  }
+
+  // 5. Forma de pago (Efectivo vs Transferencia, ignorando texto condicional del instructivo)
+  const paymentLines = lines.filter(l => {
+    const fl = fold(l);
+    return !/en\s+caso\s+de\s+que\s+el\s+cliente\s+realice\s+el\s+pago/.test(fl);
+  });
+  for (const line of paymentLines) {
+    const fl = fold(line);
+    if (/(?:nota\s*de\s*pago|pago|pag[oó]|recibi|forma\s*de\s*pago|metodo)\b/.test(fl) || /^[(\[]?[x✓✔■●]/.test(fl)) {
+      if (/\befectivo\b/.test(fl) && !/\btransferencia\b/.test(fl)) {
+        fields.paymentMethod = 'efectivo';
+        break;
+      }
+      if (/\b(?:transferencia|spei|deposito)\b/.test(fl) && !/\befectivo\b/.test(fl)) {
+        fields.paymentMethod = 'transferencia';
+        break;
+      }
+    }
+  }
+
+  // 6. Tipo de servicio explícito si viene indicado
+  for (const line of lines) {
+    const fl = fold(line);
+    const typeMatch = fl.match(/\btipo\s*(?:de\s*servicio)?\s*[:\-]\s*(pago|contrato)\b/);
+    if (typeMatch) {
+      fields.serviceType = typeMatch[1].toUpperCase();
+      break;
+    }
+  }
+
+  // 7. Corte explícito si solo aparece uno marcado/escrito
+  const has1al5 = /\b1\s*al\s*5\b/.test(foldedAll);
+  const has15al20 = /\b15\s*al\s*20\b/.test(foldedAll);
+  if (has15al20 && !has1al5) fields.cutoff = '15 AL 20';
+  else if (has1al5 && !has15al20) fields.cutoff = '1 AL 5';
+  else if (fields.contractDate) {
+    fields.cutoff = computeResidentialBillingSchedule(fields.contractDate).cutoff;
+  }
+
+  const summaryParts = [];
+  if (fields.installationCost != null) summaryParts.push(`Costo: $${Number(fields.installationCost).toLocaleString('es-MX')}`);
+  if (fields.equipmentCount != null) summaryParts.push(`${fields.equipmentCount} equipos`);
+  if (fields.paymentMethod) summaryParts.push(`Pago: ${fields.paymentMethod === 'efectivo' ? 'Efectivo' : 'Transferencia'}`);
+  if (fields.cutoff) summaryParts.push(`Corte: ${fields.cutoff}`);
+  if (fields.serialNumber) summaryParts.push(`Serie: ${fields.serialNumber}`);
+  if (fields.serviceType) summaryParts.push(`Tipo: ${fields.serviceType}`);
+
+  return { fields, summaryParts, rawText: source };
+}
+
+async function extractContractDataFromImage(fileOrDataUrl) {
+  if (!fileOrDataUrl || typeof window === 'undefined') {
+    return { ok: false, fields: {}, summaryParts: [], rawText: '' };
+  }
+  const imgSrc = typeof fileOrDataUrl === 'string' ? fileOrDataUrl : URL.createObjectURL(fileOrDataUrl);
+  const cleanupUrl = typeof fileOrDataUrl !== 'string';
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = imgSrc;
+    });
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const TesseractLib = await loadTesseractOcrScript();
+    if (!TesseractLib && isOfflineNow) {
+      return { ok: false, offline: true, fields: {}, summaryParts: [], rawText: '' };
+    }
+    if (TesseractLib && typeof TesseractLib.recognize === 'function') {
+      const maxDim = 1800;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width || 900) * scale));
+      canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height || 1200) * scale));
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.filter = 'contrast(1.3) grayscale(1)';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const runOcr = async lang => {
+          const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(null), 18000));
+          return Promise.race([TesseractLib.recognize(canvas, lang), timeoutPromise]);
+        };
+        let res = await runOcr('spa').catch(() => null);
+        if (!res || !String(res?.data?.text || '').trim()) {
+          res = await runOcr('eng').catch(() => null);
+        }
+        const text = String(res?.data?.text || '').trim();
+        if (text) {
+          const parsed = parseContractDetailsFromText(text);
+          return { ok: true, ...parsed };
+        }
+      }
+    }
+  } catch (_) {
+  } finally {
+    if (cleanupUrl) {
+      try { URL.revokeObjectURL(imgSrc); } catch (_) {}
+    }
+  }
+  return { ok: false, fields: {}, summaryParts: [], rawText: '' };
+}
+
 if (typeof window !== 'undefined') {
   window.findOrFetchWorkOrder = findOrFetchWorkOrder;
   window.getGlobalWorkOrdersCache = getGlobalWorkOrdersCache;
   window.saveWorkOrdersToGlobalCache = saveWorkOrdersToGlobalCache;
+  window.parseModemSerialFromText = parseModemSerialFromText;
+  window.extractModemSerialFromImage = extractModemSerialFromImage;
+  window.computeResidentialBillingSchedule = computeResidentialBillingSchedule;
+  window.parseContractDetailsFromText = parseContractDetailsFromText;
+  window.extractContractDataFromImage = extractContractDataFromImage;
+  window.isValidOptionalIPv4 = isValidOptionalIPv4;
+  window.findDuplicateResidentialModemOrIp = findDuplicateResidentialModemOrIp;
+  window.syncNotificationsInboxFromCloud = syncNotificationsInboxFromCloud;
 }

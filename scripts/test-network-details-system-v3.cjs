@@ -6,7 +6,7 @@ const vm = require('vm');
 console.log('--- TEST: Comprehensive Network Details System & Workflow Verification ---');
 
 const baseDir = path.resolve(__dirname, '..');
-const ordenesJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordenesHtml = fs.readFileSync(path.join(baseDir, 'public/ordenes.html'), 'utf8');
 const commonJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/common.js'), 'utf8');
 const materialJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/material.js'), 'utf8');
@@ -137,7 +137,7 @@ console.log('✓ Item 14 Passed: "Mis detalles" pending-only filter, calendar ra
 // 15. "Mis detalles" institutional two-party state logic verification
 // Eval common.js to test isOrderPendingForUser directly in Node environment
 const sandbox = {
-  location: { hostname: 'localhost', href: 'http://localhost' },
+  location: { hostname: 'localhost', pathname: '/ordenes.html', protocol: 'http:', origin: 'http://localhost', href: 'http://localhost/ordenes.html' },
   state: {},
   setTimeout: () => {},
   clearTimeout: () => {},
@@ -148,7 +148,7 @@ const sandbox = {
   removeEventListener: () => {},
   localStorage: { getItem: () => null, setItem: () => {} },
   document: {
-    documentElement: { classList: { add: () => {}, remove: () => {} } },
+    documentElement: { dataset: {}, style: { setProperty: () => {} }, classList: { add: () => {}, remove: () => {} } },
     addEventListener: () => {},
     querySelector: () => null,
     querySelectorAll: () => []
@@ -251,7 +251,7 @@ console.log('✓ Item 15 Passed: "Mis detalles" includes active pending cases an
 
 // --- Item 16: Notificaciones pasivas con volumen regulable (no desactivable), cargando no invasivo y cabecera a la izquierda ---
 const commonJsStr = fs.readFileSync(path.join(__dirname, '../public/assets/js/common.js'), 'utf8');
-const ordersJsStr = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+const ordersJsStr = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const toggleCssStr = fs.readFileSync(path.join(__dirname, '../public/assets/css/detail-view-toggle.css'), 'utf8');
 const ordersCssStr = fs.readFileSync(path.join(__dirname, '../public/assets/css/orders-design-v2.css'), 'utf8');
 
@@ -264,7 +264,7 @@ assert(commonJsStr.includes('testNotificationVolume'), 'testNotificationVolume m
 assert(commonJsStr.includes('vol = typeof getNotificationVolume === \'function\' ? getNotificationVolume() : 0.45'), 'Tone must scale audio gains with user volume');
 
 // 2. Cargando no invasivo en Detalles de red
-assert(ordersJsStr.includes('beginLoadingOperation(\'Cargando ordenes\',\'Consultando solo los registros visibles.\', 500)'), 'Delay for orders loading overlay must be increased to 500ms');
+assert(ordersJsStr.includes("beginLoadingOperation('Cargando ordenes', 'Consultando solo los registros visibles.', 600)"), 'Delay for orders loading overlay must be at least 600ms');
 assert(toggleCssStr.includes('body.orders-page .loading-overlay'), 'Non-invasive loading overlay rule must exist in detail-view-toggle.css');
 assert(toggleCssStr.includes('backdrop-filter: none !important'), 'Loading overlay must not blur background in orders page');
 assert(toggleCssStr.includes('pointer-events: none !important'), 'Loading overlay must not block user interactions in orders page');

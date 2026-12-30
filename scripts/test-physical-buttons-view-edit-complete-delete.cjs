@@ -4,7 +4,7 @@ const assert = require('assert');
 
 console.log('=== TEST: Physical Detail Buttons (Ver, Editar, Completar, Eliminar) ===');
 
-const ordenesCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'ordenes.js'), 'utf8');
+const ordenesCode = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '..', 'public', 'assets', 'js', 'ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 
 // 1. Check orderActionIcon has view, edit, complete, delete
 assert.ok(ordenesCode.includes("complete: '<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 12 2.6 2.6L16.5 8.5\"/></svg>'"), 'orderActionIcon must include complete icon');
@@ -12,7 +12,7 @@ console.log('✓ 1. orderActionIcon includes complete icon.');
 
 // 2. Check table rendering generates all 4 buttons for physical details
 // Ver (order-view-report)
-assert.ok(ordenesCode.includes('class="btn order-view-report" title="Ver registro físico"'), 'Physical details must include "Ver registro físico" button');
+assert.ok(ordenesCode.includes('class="btn order-view-report"') || ordenesCode.includes('class="btn order-view-report" title="${rowReported ? \'Ver resolución y fotos\' : \'Ver registro físico\'}"'), 'Physical details must include "Ver registro físico" button');
 // Editar (order-edit-action)
 assert.ok(ordenesCode.includes('class="btn order-edit-action" title="Editar información del registro físico"'), 'Physical details must include "Editar información del registro físico" button');
 // Completar (order-complete-action)

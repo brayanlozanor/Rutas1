@@ -6,8 +6,7 @@ const vm = require('vm');
 console.log('--- TEST: Technician Mandatory Tower Material & Daily Throttling ---');
 
 const commonJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/common.js'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8');
-const tecnicoRutaJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/tecnico-ruta.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // 1. Verify code matches expected features and functions
 assert(commonJs.includes('function hasTowerMaterial'), 'common.js must export hasTowerMaterial');
@@ -21,9 +20,6 @@ assert(commonJs.includes('id="tower-mat-continue-btn"'), 'common.js must include
 assert(planificarJs.includes('wasTowerMaterialPromptedRecently'), 'planificar.js must check wasTowerMaterialPromptedRecently');
 assert(planificarJs.includes('mandatory: true') || planificarJs.includes('mandatory: !hasMat'), 'planificar.js must set mandatory flag when antenna has no material');
 assert(planificarJs.includes('canContinue: true') || planificarJs.includes('canContinue: hasMat'), 'planificar.js must allow continue when antenna has material');
-
-// In tecnico-ruta.js
-assert(tecnicoRutaJs.includes('wasTowerMaterialPromptedRecently'), 'tecnico-ruta.js must check wasTowerMaterialPromptedRecently');
 
 console.log('✓ Code structure matches all required functions.');
 

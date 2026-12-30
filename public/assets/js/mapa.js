@@ -2,8 +2,11 @@ let mapaView;
 let equipmentMarkers = {};
 let nodeMarkers = {};
 let locationMarkers = [];
+let workOrderMarkers = [];
 let planLayer;
 let linkLayer;
+let fixedRouteLayer;
+let selectedMapRouteId = '';
 let didInitialFit = false;
 let mapaPageStarted = false;
 let mapaResizeObserver = null;
@@ -137,10 +140,34 @@ function applyMapRoleRestrictions() {
   document.querySelectorAll('[data-map-admin-only], .map-plan-toggle, #map-plan-select, .map-links-toggle, .map-legend-equipment').forEach(el => el.style.display = 'none');
 }
 
+function bindMapaFullscreenListeners() {
+  if (document.body?.dataset?.mapFullscreenListeners === '1') return;
+  if (document.body?.dataset) document.body.dataset.mapFullscreenListeners = '1';
+
+  const onFsChange = () => {
+    const activeNative = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!activeNative && window._mapEnteredViaFullscreen && document.body.classList.contains('map-app-expanded')) {
+      window._mapEnteredViaFullscreen = false;
+      syncMapExpandedUI(false);
+    }
+  };
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('map-app-expanded')) {
+      const nativeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (!nativeFs) {
+        toggleMapFullscreen(false);
+      }
+    }
+  });
+}
+
 function initMapaPage() {
   if (mapaPageStarted) return;
   mapaPageStarted = true;
   if (!checkAuth()) return;
+  bindMapaFullscreenListeners();
   const nodeOnlyOption = document.querySelector('#map-view-filter option[value="nodes"]');
   if (nodeOnlyOption) nodeOnlyOption.textContent = 'Solo pueblos';
   fillMapFilters();
@@ -154,6 +181,7 @@ function initMapaPage() {
     renderMapStats();
     updateMapMarkers({ fit: false });
     markMapReady();
+    void loadAndRenderSelectedRoute({ fit: true });
   }).catch(error => {
     console.warn('No se pudo cargar el mapa desde la nube.', error);
     markMapReady('Error Cloudflare/D1');
@@ -166,7 +194,7 @@ function hydrateMapFromLocalBackup() {
 
 function fillMapFilters() {
   const zone = document.getElementById('map-zone-filter');
-  if (zone) zone.innerHTML = '<option value="all">Todas las zonas</option>' + REGS.map(r => `<option value="${r.id}">${r.n}</option>`).join('');
+  if (zone) zone.innerHTML = '<option value="all">Todas las zonas</option>' + REGS.map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.n)}</option>`).join('');
   renderMapPlanOptions();
   renderMapSearchOptions();
 }
@@ -228,6 +256,7 @@ function initMapCanvas() {
   tiles.addTo(mapaView);
   planLayer = L.layerGroup().addTo(mapaView);
   linkLayer = L.layerGroup().addTo(mapaView);
+  fixedRouteLayer = L.layerGroup().addTo(mapaView);
   setupMapResponsiveResize(mapEl);
   setTimeout(() => markMapReady(), 4000);
 }
@@ -268,6 +297,7 @@ function markMapReady(message = '') {
 function getMapFilters() {
   return {
     view: document.getElementById('map-view-filter')?.value || 'both',
+    activity: document.getElementById('map-activity-filter')?.value || 'none',
     zone: document.getElementById('map-zone-filter')?.value || 'all',
     query: normalizeName(document.getElementById('map-search')?.value || ''),
     labels: !!document.getElementById('map-show-labels')?.checked,
@@ -295,19 +325,113 @@ function filteredNodes() {
   });
 }
 
-function equipmentIcon(color) {
+function getMapWorkOrderCategory(order) {
+  const detailKind = order?.detailKind || order?.detail_kind || '';
+  const status = String(order?.status || '').toLowerCase();
+  if (detailKind === 'residential') {
+    if (order?.category && order.category !== 'instalacion_residencial') return 'residential_physical';
+    return ['completada', 'done'].includes(status) ? 'residential_installed' : 'residential_new';
+  }
+  const text = normalizeName([order?.category, order?.title, order?.description, order?.visitType].filter(Boolean).join(' '));
+  if (/(residencial|residencia|vivienda|hogar)/.test(text)) return 'residential_physical';
+  return detailKind === 'physical' || !detailKind ? 'antenna_physical' : '';
+}
+
+function getResidentialMapEntityIds() {
+  const ids = { equipment: new Set(), node: new Set() };
+  (state.workOrders || []).forEach(order => {
+    if (!order || order.deletedAt || !getMapWorkOrderCategory(order).startsWith('residential_')) return;
+    if (order.equipmentId) ids.equipment.add(String(order.equipmentId));
+    if (order.nodeId) ids.node.add(String(order.nodeId));
+  });
+  return ids;
+}
+
+function residentialMapBadge() {
+  return '<span title="Tiene detalle o instalación residencial" style="position:absolute;top:-8px;right:-9px;z-index:3;display:flex;align-items:center;justify-content:center;width:13px;height:13px;border:1.5px solid #fff;border-radius:50%;background:#7c3aed;color:#fff;font:900 8px/1 Arial,sans-serif">R</span>';
+}
+
+function mapWorkOrderKindLabel(kind) {
+  return ({
+    antenna_physical: 'Detalle físico de antena',
+    residential_physical: 'Detalle físico residencial',
+    residential_new: 'Instalación residencial nueva',
+    residential_installed: 'Residencial instalado'
+  })[kind] || 'Detalle';
+}
+
+function mapWorkOrderIcon(kind, hasResidential = false) {
+  const colors = {
+    antenna_physical: '#f97316',
+    residential_physical: '#8b5cf6',
+    residential_new: '#2563eb',
+    residential_installed: '#16a34a',
+    pending: '#ef4444',
+    clear: '#2563eb'
+  };
+  const color = colors[kind] || '#2563eb';
+  return L.divIcon({
+    className: 'custom-map-icon map-work-order-icon',
+    html: `<div style="position:relative;width:18px;height:18px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 3px 10px rgba(15,23,42,.4)">${hasResidential ? residentialMapBadge() : ''}</div>`,
+    iconSize: [18,18],
+    iconAnchor: [9,9]
+  });
+}
+
+function filteredMapWorkOrders(selectedKind) {
+  const { zone, query } = getMapFilters();
+  const nodesById = new Map((state.nodes || []).map(item => [String(item.id), item]));
+  return (Array.isArray(state.workOrders) ? state.workOrders : []).filter(order => {
+    if (!order || order.deletedAt || getMapWorkOrderCategory(order) !== selectedKind) return false;
+    const node = nodesById.get(String(order.nodeId || ''));
+    const orderZone = order.region || node?.zone || '';
+    if (zone !== 'all' && orderZone !== zone) return false;
+    if (!query) return true;
+    return [order.clientName, order.title, order.description, order.category, order.nodeName, order.town, order.detailLocation, order.id]
+      .some(value => normalizeName(value || '').includes(query));
+  });
+}
+
+function getActivityPendingCounts(orders) {
+  const counts = { equipment: new Map(), node: new Map() };
+  (orders || []).forEach(order => {
+    const status = String(order.status || '').toLowerCase();
+    if (['completada', 'done', 'no_realizado', 'cancelada', 'cancelado'].includes(status)) return;
+    [['equipment', order.equipmentId], ['node', order.nodeId]].forEach(([type, id]) => {
+      if (!id) return;
+      const key = String(id);
+      counts[type].set(key, (counts[type].get(key) || 0) + 1);
+    });
+  });
+  return counts;
+}
+
+function getActivityEntityStatus(type, entity, pendingCounts) {
+  const count = pendingCounts?.[type]?.get(String(entity?.id || '')) || 0;
+  return count
+    ? { key: 'critico', label: 'Pendiente', color: '#ef4444', count }
+    : { key: 'despejado', label: 'Sin pendientes', color: '#2563eb', count: 0 };
+}
+
+function getMapEntityActivityStatus(type, entity, activity, pendingCounts) {
+  return activity === 'none'
+    ? getEntityPriorityStatus(type, entity.id)
+    : getActivityEntityStatus(type, entity, pendingCounts);
+}
+
+function equipmentIcon(color, hasResidential = false) {
   return L.divIcon({
     className: 'custom-map-icon',
-    html: `<div style="width:16px;height:16px;border-radius:4px;background:${color};border:2px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.28)"></div>`,
+    html: `<div style="position:relative;width:16px;height:16px;border-radius:4px;background:${color};border:2px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.28)">${hasResidential ? residentialMapBadge() : ''}</div>`,
     iconSize: [16,16],
     iconAnchor: [8,8]
   });
 }
 
-function nodeIcon(color) {
+function nodeIcon(color, hasResidential = false) {
   return L.divIcon({
     className: 'custom-map-icon',
-    html: `<div style="width:16px;height:16px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.28)"></div>`,
+    html: `<div style="position:relative;width:16px;height:16px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.28)">${hasResidential ? residentialMapBadge() : ''}</div>`,
     iconSize: [16,16],
     iconAnchor: [8,8]
   });
@@ -324,9 +448,10 @@ function consolidatedLocationIcon(group) {
   const mixedDot = kind === 'mixed'
     ? '<span class="map-cluster-mixed-dot" style="position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#0874e8;border:1.5px solid #fff"></span>'
     : '';
+  const residentialBadge = group.entries.some(entry => entry.hasResidential) ? residentialMapBadge() : '';
   return L.divIcon({
     className: `custom-map-icon map-cluster-marker map-cluster-${kind}`,
-    html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:${radius};background:${color};border:2px solid #fff;color:#fff;font:800 11px/1 Inter,Manrope,sans-serif;${ring}">${count}${mixedDot}</div>`,
+    html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:${radius};background:${color};border:2px solid #fff;color:#fff;font:800 11px/1 Inter,Manrope,sans-serif;${ring}">${count}${mixedDot}${residentialBadge}</div>`,
     iconSize: [24,24],
     iconAnchor: [12,12]
   });
@@ -349,9 +474,11 @@ function clearMarkerCollections() {
     if (mapaView && typeof mapaView.removeLayer === 'function') mapaView.removeLayer(marker);
   };
   locationMarkers.forEach(removeOnce);
+  workOrderMarkers.forEach(removeOnce);
   Object.values(equipmentMarkers).forEach(removeOnce);
   Object.values(nodeMarkers).forEach(removeOnce);
   locationMarkers = [];
+  workOrderMarkers = [];
   equipmentMarkers = {};
   nodeMarkers = {};
   if (planLayer) planLayer.clearLayers();
@@ -476,9 +603,16 @@ function updateMapMarkers(options = {}) {
   const currentZoom = mapaView.getZoom();
 
   clearMarkerCollections();
-  const { view, labels, plan, links } = getMapFilters();
+  const { view, activity, labels, plan, links } = getMapFilters();
   const bounds = [];
   const mappableEntries = [];
+  const activityOrders = activity !== 'none' ? filteredMapWorkOrders(activity) : [];
+  const activityPendingCounts = activity !== 'none' ? getActivityPendingCounts(activityOrders) : null;
+  const residentialEntityIds = getResidentialMapEntityIds();
+  const entityIndexes = {
+    equipment: new Map((state.equipment || []).map(item => [String(item.id), item])),
+    nodes: new Map((state.nodes || []).map(item => [String(item.id), item]))
+  };
 
   if (view === 'both' || view === 'equipment') {
     filteredEquipment().forEach(eq => {
@@ -490,7 +624,8 @@ function updateMapMarkers(options = {}) {
         item: eq,
         lat,
         lng,
-        status: getEntityPriorityStatus('equipment', eq.id)
+        hasResidential: residentialEntityIds.equipment.has(String(eq.id)),
+        status: getMapEntityActivityStatus('equipment', eq, activity, activityPendingCounts)
       });
     });
   }
@@ -505,8 +640,28 @@ function updateMapMarkers(options = {}) {
         item: node,
         lat,
         lng,
-        status: getEntityPriorityStatus('node', node.id)
+        hasResidential: residentialEntityIds.node.has(String(node.id)),
+        status: getMapEntityActivityStatus('node', node, activity, activityPendingCounts)
       });
+    });
+  }
+
+  if (activity !== 'none') {
+    activityOrders.forEach(order => {
+      const position = findOrderLatLng(order, entityIndexes);
+      if (!position) return;
+      const [lat, lng] = position;
+      const label = mapWorkOrderKindLabel(activity);
+      const isPending = !['completada', 'done', 'no_realizado', 'cancelada', 'cancelado'].includes(String(order.status || '').toLowerCase());
+      const icon = mapWorkOrderIcon(isPending ? 'pending' : 'clear', activity.startsWith('residential_'));
+      const marker = L.marker([lat, lng], { icon }).addTo(mapaView);
+      const detailKind = order.detailKind === 'residential' ? 'residential' : 'physical';
+      const folio = typeof getOrderFolio === 'function' ? getOrderFolio(order) : order.id;
+      const orderId = encodeURIComponent(String(order.id || '')).replace(/'/g, '%27');
+      const location = order.nodeName || order.town || order.detailLocation || 'Ubicación registrada';
+      marker.bindPopup(`<div style="min-width:210px"><strong>${escapeHtml(label)}</strong><div style="margin-top:6px">${escapeHtml(order.clientName || order.title || folio)}</div><div style="color:#64748b;margin-top:3px">${escapeHtml(location)}</div><div style="margin-top:6px;font-size:12px">${escapeHtml(folio)} · ${escapeHtml(order.status || 'pendiente')}</div><button class="btn bc" style="margin-top:8px" onclick="location.href='ordenes.html?detailKind=${detailKind}&orderId=${orderId}'">Abrir detalle</button></div>`);
+      workOrderMarkers.push(marker);
+      bounds.push([lat, lng]);
     });
   }
 
@@ -514,7 +669,9 @@ function updateMapMarkers(options = {}) {
 
   locationGroups.forEach(group => {
     const icon = group.entries.length === 1
-      ? (group.entries[0].type === 'equipment' ? equipmentIcon(group.status.color) : nodeIcon(group.status.color))
+      ? (group.entries[0].type === 'equipment'
+        ? equipmentIcon(group.status.color, group.entries[0].hasResidential)
+        : nodeIcon(group.status.color, group.entries[0].hasResidential))
       : consolidatedLocationIcon(group);
     const marker = L.marker([group.lat, group.lng], { icon }).addTo(mapaView);
     marker.bindPopup(renderConsolidatedLocationPopup(group), { maxWidth: 340 });
@@ -536,12 +693,19 @@ function updateMapMarkers(options = {}) {
 
   if (links) renderAntennaNodeLinksOverlay(bounds);
   if (plan) renderPlanOverlay(bounds);
+  const selectedRoute = getActiveSelectedRoute();
+  if (selectedRoute) drawSelectedFixedRoute(selectedRoute, bounds);
 
   renderMapStats();
 
-  if (options.fit && !didInitialFit && bounds.length) {
-    // Solo hacer fit al cargar por primera vez
-    mapaView.fitBounds(bounds, { padding:[36,36] });
+  const regionalBounds = typeof isPlausibleRegionalCoord === 'function'
+    ? bounds.filter(([lat, lng]) => isPlausibleRegionalCoord(lat, lng))
+    : bounds;
+  const targetFitBounds = regionalBounds.length ? regionalBounds : bounds;
+
+  if (options.fit && !didInitialFit && targetFitBounds.length) {
+    // Solo hacer fit al cargar por primera vez (evitando que coordenadas atípicas alejen el mapa a otro país)
+    mapaView.fitBounds(targetFitBounds, { padding:[36,36] });
     didInitialFit = true;
   } else if (!options.fit && didInitialFit && currentCenter && currentZoom !== undefined) {
     // Restaurar la posicion y zoom que tenia el usuario ANTES del re-render.
@@ -576,16 +740,16 @@ function renderAntennaNodeLinksOverlay(bounds = []) {
   });
 }
 
-function findOrderLatLng(order) {
+function findOrderLatLng(order, entityIndexes = null) {
   let lat = safeFloat(order.lat || order.detailLat), lng = safeFloat(order.lng || order.detailLng);
   if (!isNaN(lat) && !isNaN(lng)) return [lat, lng];
   if (order.equipmentId) {
-    const eq = (state.equipment || []).find(e => e.id === order.equipmentId);
+    const eq = entityIndexes?.equipment?.get(String(order.equipmentId)) || (state.equipment || []).find(e => e.id === order.equipmentId);
     lat = safeFloat(eq?.lat); lng = safeFloat(eq?.lng);
     if (!isNaN(lat) && !isNaN(lng)) return [lat, lng];
   }
   if (order.nodeId) {
-    const node = (state.nodes || []).find(n => n.id === order.nodeId);
+    const node = entityIndexes?.nodes?.get(String(order.nodeId)) || (state.nodes || []).find(n => n.id === order.nodeId);
     lat = safeFloat(node?.lat); lng = safeFloat(node?.lng);
     if (!isNaN(lat) && !isNaN(lng)) return [lat, lng];
   }
@@ -672,7 +836,8 @@ function renderMapStats() {
   const equipment = dedupeEntitiesById(state.equipment);
   const { view } = getMapFilters();
   const visibleCount = (view === 'both' || view === 'equipment' ? filteredEquipment().length : 0)
-    + (view === 'both' || view === 'nodes' ? filteredNodes().length : 0);
+    + (view === 'both' || view === 'nodes' ? filteredNodes().length : 0)
+    + workOrderMarkers.length;
   set('map-stat-equipment', equipment.length);
   set('map-stat-nodes', nodes.length);
   set('map-stat-visible', visibleCount);
@@ -690,14 +855,141 @@ function openMapEntityDetails(type, id) {
   location.href = 'nodos.html';
 }
 
+function getRequestedMapRouteId() {
+  try {
+    const paramId = new URLSearchParams(window.location.search).get('routeId');
+    if (paramId) return String(paramId).trim();
+  } catch (_) {}
+  try {
+    return String(localStorage.getItem('selectedRouteId') || '').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function getActiveSelectedRoute() {
+  const targetId = selectedMapRouteId || getRequestedMapRouteId();
+  if (!targetId) return null;
+  const routes = Array.isArray(state?.routes) ? state.routes : [];
+  return routes.find(r => r && !r.deletedAt && String(r.id) === String(targetId)) || null;
+}
+
+function routeWaypointIcon(order, color = '#0284c7') {
+  return L.divIcon({
+    className: 'custom-map-icon map-route-pin',
+    html: `<div style="width:24px;height:24px;border-radius:50%;background:${color};border:2.5px solid #fff;color:#fff;font:800 11px/19px Inter,sans-serif;text-align:center;box-shadow:0 3px 10px rgba(2,132,199,.42)">${order}</div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12]
+  });
+}
+
+function drawSelectedFixedRoute(route, boundsOut = null) {
+  if (!fixedRouteLayer || !mapaView) return;
+  fixedRouteLayer.clearLayers();
+  if (!route) return [];
+  const rawPts = (Array.isArray(route.coords) ? route.coords : [])
+    .map((pt, idx) => ({
+      lat: safeFloat(pt?.lat),
+      lng: safeFloat(pt?.lng),
+      name: String(pt?.name || `Punto ${idx + 1}`).trim(),
+      order: idx + 1
+    }))
+    .filter(pt => Number.isFinite(pt.lat) && Number.isFinite(pt.lng));
+  const latLngs = rawPts.map(pt => [pt.lat, pt.lng]);
+  if (latLngs.length > 1) {
+    L.polyline(latLngs, { color: '#ffffff', weight: 7, opacity: .9, interactive: false }).addTo(fixedRouteLayer);
+    L.polyline(latLngs, { color: '#0284c7', weight: 4, opacity: .95 }).addTo(fixedRouteLayer);
+  }
+  rawPts.forEach(pt => {
+    const marker = L.marker([pt.lat, pt.lng], { icon: routeWaypointIcon(pt.order) }).addTo(fixedRouteLayer);
+    marker.bindTooltip(`${pt.order}. ${escapeHtml(pt.name)}`, { direction: 'top', offset: [0, -10] });
+    marker.bindPopup(`<div style="min-width:190px"><strong>${escapeHtml(route.n || 'Ruta')}</strong><br>${pt.order}. ${escapeHtml(pt.name)}<br>${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</div>`);
+    if (Array.isArray(boundsOut)) boundsOut.push([pt.lat, pt.lng]);
+  });
+  return latLngs;
+}
+
+function renderSelectedRouteBanner(route) {
+  const bar = document.getElementById('map-selected-route-bar');
+  if (!bar) return;
+  if (!route) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const count = Array.isArray(route.coords) ? route.coords.length : 0;
+  bar.hidden = false;
+  bar.innerHTML = `<div class="map-route-banner-info"><strong>Ruta activa: ${escapeHtml(route.n || route.id)}</strong><span>${count} parada(s)${route.r ? ` · ${escapeHtml(getZoneLabel(route.r) || route.r)}` : ''}</span></div><div class="map-route-banner-actions"><button type="button" class="btn bc" style="padding:5px 10px;font-size:12px;" onclick="centerSelectedMapRoute()">Centrar ruta</button><button type="button" class="btn bgh" style="padding:5px 10px;font-size:12px;" onclick="clearSelectedMapRoute()">Quitar ruta</button></div>`;
+}
+
+function centerSelectedMapRoute() {
+  const route = getActiveSelectedRoute();
+  if (!route || !mapaView) return;
+  const latLngs = (Array.isArray(route.coords) ? route.coords : [])
+    .map(pt => [safeFloat(pt?.lat), safeFloat(pt?.lng)])
+    .filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng));
+  const regional = typeof isPlausibleRegionalCoord === 'function'
+    ? latLngs.filter(([lat, lng]) => isPlausibleRegionalCoord(lat, lng))
+    : latLngs;
+  const target = regional.length ? regional : latLngs;
+  if (target.length) {
+    mapaView.fitBounds(target, { padding: [44, 44], maxZoom: 13 });
+  }
+}
+
+function clearSelectedMapRoute() {
+  selectedMapRouteId = '';
+  try { localStorage.removeItem('selectedRouteId'); } catch (_) {}
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('routeId')) {
+      url.searchParams.delete('routeId');
+      window.history.replaceState({}, '', url.toString());
+    }
+  } catch (_) {}
+  if (fixedRouteLayer) fixedRouteLayer.clearLayers();
+  renderSelectedRouteBanner(null);
+}
+
+async function loadAndRenderSelectedRoute({ fit = false } = {}) {
+  const requestedId = getRequestedMapRouteId();
+  if (!requestedId) {
+    renderSelectedRouteBanner(null);
+    return null;
+  }
+  selectedMapRouteId = requestedId;
+  let route = getActiveSelectedRoute();
+  if (!route && typeof fetchDataPage === 'function') {
+    try {
+      const data = await fetchDataPage('routes', { limit: 1000 });
+      if (Array.isArray(data?.routes)) {
+        state.routes = data.routes;
+        route = getActiveSelectedRoute();
+      }
+    } catch (_) {}
+  }
+  if (!route) {
+    renderSelectedRouteBanner(null);
+    return null;
+  }
+  drawSelectedFixedRoute(route);
+  renderSelectedRouteBanner(route);
+  if (fit) centerSelectedMapRoute();
+  return route;
+}
+
 function fitAllMap() {
   if (!mapaView) return;
-  const points = locationMarkers.length
+  const rawPoints = locationMarkers.length
     ? locationMarkers.map(marker => marker.getLatLng())
     : [
         ...Object.values(equipmentMarkers).map(marker => marker.getLatLng()),
         ...Object.values(nodeMarkers).map(marker => marker.getLatLng())
       ];
+  const regional = typeof isPlausibleRegionalCoord === 'function'
+    ? rawPoints.filter(pt => isPlausibleRegionalCoord(pt.lat, pt.lng))
+    : rawPoints;
+  const points = regional.length ? regional : rawPoints;
   if (points.length) mapaView.fitBounds(points, { padding:[36,36] });
 }
 
@@ -706,17 +998,95 @@ function centerDefaultMap() {
   mapaView.setView([17.35, -99.35], 8);
 }
 
-function toggleMapFullscreen() {
+function ensureMapExitFullscreenButton() {
+  let btn = document.getElementById('map-exit-fullscreen-btn');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.id = 'map-exit-fullscreen-btn';
+    btn.type = 'button';
+    btn.className = 'btn bc map-exit-fullscreen-btn';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/></svg><span>Salir de pantalla completa</span>';
+    btn.title = 'Salir de pantalla completa (Esc)';
+    btn.onclick = () => toggleMapFullscreen(false);
+    document.body.appendChild(btn);
+  }
+  return btn;
+}
+
+function syncMapExpandedUI(expanded) {
   const card = document.getElementById('map-card');
-  if (!card) return;
-  const expanded = document.body.classList.toggle('map-app-expanded');
-  const button = card.querySelector('.map-expand-button');
+  document.body.classList.toggle('map-app-expanded', Boolean(expanded));
+  const button = card?.querySelector('.map-expand-button');
   if (button) {
-    button.title = expanded ? 'Salir de pantalla grande' : 'Agrandar mapa';
+    button.title = expanded ? 'Salir de pantalla completa (Esc)' : 'Agrandar mapa';
     button.setAttribute('aria-label', button.title);
+    button.classList.toggle('is-expanded', Boolean(expanded));
     button.innerHTML = expanded
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/></svg>'
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg><span class="map-expand-text">Salir</span>'
       : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg>';
   }
-  setTimeout(() => mapaView && mapaView.invalidateSize(), 250);
+  const exitBtn = document.getElementById('map-exit-fullscreen-btn');
+  if (exitBtn) {
+    exitBtn.hidden = true;
+  }
+  if (mapaView) {
+    setTimeout(() => mapaView && mapaView.invalidateSize(true), 60);
+    setTimeout(() => mapaView && mapaView.invalidateSize(true), 260);
+    setTimeout(() => mapaView && mapaView.invalidateSize(true), 420);
+  }
+}
+
+function toggleMapFullscreen(forceExpanded) {
+  const card = document.getElementById('map-card');
+  if (!card) return;
+  const currentlyExpanded = document.body.classList.contains('map-app-expanded');
+  const nextExpanded = typeof forceExpanded === 'boolean' ? forceExpanded : !currentlyExpanded;
+  syncMapExpandedUI(nextExpanded);
+
+  if (nextExpanded) {
+    const rootEl = document.documentElement;
+    const req = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen;
+    if (typeof req === 'function' && !document.fullscreenElement && !document.webkitFullscreenElement) {
+      try {
+        const res = req.call(rootEl);
+        if (res && typeof res.then === 'function') {
+          res.then(() => {
+            window._mapEnteredViaFullscreen = true;
+            setTimeout(() => mapaView && mapaView.invalidateSize(true), 120);
+          }).catch(() => { window._mapEnteredViaFullscreen = false; });
+        } else {
+          window._mapEnteredViaFullscreen = true;
+        }
+      } catch (_) {
+        window._mapEnteredViaFullscreen = false;
+      }
+    }
+  } else {
+    window._mapEnteredViaFullscreen = false;
+    const activeNative = document.fullscreenElement || document.webkitFullscreenElement;
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (activeNative && typeof exit === 'function') {
+      try {
+        Promise.resolve(exit.call(document)).catch(() => {});
+      } catch (_) {}
+    }
+  }
+}
+
+function exportMapVisibleCsv() {
+  const filters = getMapFilters();
+  const rows = [];
+  if (filters.view !== 'nodes') {
+    filteredEquipment().forEach(eq => {
+      const st = getMapEntityActivityStatus('equipment', eq);
+      rows.push(['Antena', eq.name || '', eq.ip || '', getZoneLabel(eq.region) || '', st.label || '', eq.lat ?? '', eq.lng ?? '']);
+    });
+  }
+  if (filters.view !== 'equipment') {
+    filteredNodes().forEach(nd => {
+      const st = getMapEntityActivityStatus('node', nd);
+      rows.push(['Pueblo', `${nd.nodeCode || ''} ${nd.town || nd.name || ''}`.trim(), '', getZoneLabel(nd.zone) || '', st.label || '', nd.lat ?? '', nd.lng ?? '']);
+    });
+  }
+  downloadCsvFile(`wifimex-mapa-${new Date().toISOString().slice(0, 10)}.csv`, ['Tipo', 'Sitio', 'IP', 'Zona', 'Estado', 'Latitud', 'Longitud'], rows);
 }

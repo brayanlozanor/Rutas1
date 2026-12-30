@@ -6,7 +6,7 @@ const vm = require('vm');
 console.log('--- TEST: Auto-add linked nodes when adding an antenna to the plan ---');
 
 const planJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js');
-const planJs = fs.readFileSync(planJsPath, 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(planJsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // Set up mock DOM and environment
 const mockStorage = {};
@@ -36,9 +36,11 @@ const sandbox = {
     document: {
         getElementById: id => mockElements[id] || { value: '', innerHTML: '', style: {}, focus: () => {} },
         querySelector: sel => mockElements[sel] || null,
-        querySelectorAll: sel => []
+        querySelectorAll: sel => [],
+        addEventListener: () => {},
+        removeEventListener: () => {}
     },
-    window: {},
+    window: { addEventListener: () => {}, removeEventListener: () => {} },
     navigator: { userAgent: 'test' },
     localStorage: {
         getItem: k => mockStorage[k] || null,

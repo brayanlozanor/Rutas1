@@ -4,7 +4,7 @@ const assert = require('assert');
 
 const root = path.resolve(__dirname, '..');
 const commonJs = fs.readFileSync(path.join(root, 'public/assets/js/common.js'), 'utf8').replace(/\r\n/g, '\n');
-const ordenesJs = fs.readFileSync(path.join(root, 'public/assets/js/ordenes.js'), 'utf8').replace(/\r\n/g, '\n');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(root, 'public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const designV2Css = fs.readFileSync(path.join(root, 'public/assets/css/orders-design-v2.css'), 'utf8').replace(/\r\n/g, '\n');
 const tableSimpleCss = fs.readFileSync(path.join(root, 'public/assets/css/orders-table-simple.css'), 'utf8').replace(/\r\n/g, '\n');
 const towerModalCss = fs.readFileSync(path.join(root, 'public/assets/css/tower-material-modal.css'), 'utf8').replace(/\r\n/g, '\n');
@@ -56,10 +56,10 @@ assert(
 );
 console.log('✓ 3. Sticky chat header/footer and visible close button verified.');
 
-// 4. Verify strict tab separation between Detalles de red and Detalles físicos
+// 4. Verify strict tab separation between Detalles de red and Detalles físicos (con espejo de módem hacia Residenciales)
 assert(
-  ordenesJs.includes('if (getOrderDetailKind(w) !== activeOrderDetailKind) return false;'),
-  'filteredOrders() must strictly filter by activeOrderDetailKind'
+  ordenesJs.includes('if (!matchesMirroredRes && getOrderDetailKind(w) !== activeOrderDetailKind) return false;'),
+  'filteredOrders() must filter by activeOrderDetailKind while allowing residential modem mirrors'
 );
 assert(
   ordenesJs.includes('window.activeOrderDetailKind = activeOrderDetailKind;') &&

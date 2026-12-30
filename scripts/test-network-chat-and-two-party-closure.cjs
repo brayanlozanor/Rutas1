@@ -5,7 +5,7 @@ const assert = require('assert');
 console.log('Testing Network Details Chat, Two-Party Closure, Table Actions, UX & Live Sync...');
 
 const commonJs = fs.readFileSync('public/assets/js/common.js', 'utf8');
-const ordenesJs = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordersDesignCss = fs.readFileSync('public/assets/css/orders-design-v2.css', 'utf8');
 
 // Verify JS syntax
@@ -64,8 +64,8 @@ assert(ordenesJs.includes('function getPhysicalDerivationStatus('), 'ordenes.js 
 assert(ordenesJs.includes('async function confirmSendNetworkToPhysical('), 'ordenes.js must implement confirmSendNetworkToPhysical');
 assert(ordenesJs.includes('async function rejectSendNetworkToPhysical('), 'ordenes.js must implement rejectSendNetworkToPhysical');
 assert(!ordenesJs.includes("requestCloseOrderReport();promptSendNetworkToPhysical("), 'Clicking Enviar a Detalles Físicos must NOT close #order-tech-report-mo');
-assert(commonJs.includes('width: 125vw !important') && commonJs.includes('height: 125dvh !important'), 'common.js must compensate body zoom:0.8 on action-confirm-mo and action-prompt-mo');
-assert(ordersDesignCss.includes('width: 125vw !important') && ordersDesignCss.includes('height: 125dvh !important'), 'orders-design-v2.css must compensate body zoom:0.8 on action-confirm-mo and action-prompt-mo');
+assert(commonJs.includes('width: 100vw !important') && commonJs.includes('height: 100dvh !important'), 'common.js must size action-confirm-mo and action-prompt-mo to full native viewport');
+assert(ordersDesignCss.includes('width: 100vw !important') && ordersDesignCss.includes('height: 100dvh !important'), 'orders-design-v2.css must size action-confirm-mo and action-prompt-mo to full native viewport');
 
 // 8. Wider, Color-Coded System Action Cards in Chat
 console.log('8. Checking wider, distinct color-coded system action cards in chat...');
@@ -183,7 +183,7 @@ assert(ordenesJs.includes('closure_proposed_atencion'), 'ordenes.js must record 
 assert(ordenesJs.includes('Enviado a concluir · Espera a Soporte'), 'ordenes.js must indicate waiting for Soporte confirmation');
 assert(!ordenesJs.includes('⚠️ Confirmar no realizable'), 'Confirmar no realizable pill must not have emoji that causes overflow');
 assert(ordersDesignCss.includes('width: 146px !important;'), 'Estado column must have 146px width to fit status + confirmation pill');
-assert(commonJs.includes('reg.showNotification(title, options)'), 'common.js must support ServiceWorker/OS right-screen notifications even in background');
+assert(commonJs.includes('reg.showNotification(desktopTitle, options)'), 'common.js must support ServiceWorker/OS right-screen notifications even in background');
 assert(ordersDesignCss.includes('100000 !important') && commonJs.includes('100000 !important'), 'z-index 100000 must remain set on confirmation modals');
 
 console.log('12. Checking proportionate Detalle width, logical lifecycle sorting, status filter/sort, 6 distinct state colors & subtle guide modals...');
@@ -221,6 +221,7 @@ for (const fnName of [
   'getKnownUsersByArea',
   'resolveUserAreaRole',
   'getOrderAssignedAreaRole',
+  'getNetworkOrderTargetArea',
   'isNetworkSupportToAttention',
   'canUserRetakeNetworkOrder'
 ]) {

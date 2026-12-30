@@ -6,7 +6,7 @@ const vm = require('vm');
 console.log('--- TEST: Network Details Table Redesign, Column Spacing & Chat Closure Prompt ---');
 
 const baseDir = path.resolve(__dirname, '..');
-const ordenesJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordersDesignCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/orders-design-v2.css'), 'utf8');
 
 // 1. Icons in table headers for clarity and formal aesthetics
@@ -170,9 +170,9 @@ console.log('7. Checking offline cache fallback and live internet reconnection r
 const apiJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/api.js'), 'utf8');
 const commonJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/common.js'), 'utf8');
 
-assert(ordenesJs.includes("localStorage.setItem('netops_cached_work_orders_' + activeOrderDetailKind"),
+assert(ordenesJs.includes('localStorage.setItem(orderPageCacheKey()') || ordenesJs.includes("localStorage.setItem('netops_cached_work_orders_' + activeOrderDetailKind"),
   'ordenes.js must cache work orders to localStorage per detail kind');
-assert(ordenesJs.includes("localStorage.getItem('netops_cached_work_orders_' + activeOrderDetailKind"),
+assert(ordenesJs.includes('localStorage.getItem(orderPageCacheKey(') || ordenesJs.includes("localStorage.getItem('netops_cached_work_orders_' + activeOrderDetailKind"),
   'ordenes.js must fallback to localStorage cache on network failure');
 assert(ordenesJs.includes('bindOrderConnectivityEvents'),
   'ordenes.js must bind connectivity events for auto-recovery');
@@ -182,8 +182,8 @@ assert(ordenesJs.includes('function selectOrderDetailKind(kind, force = false)')
   'selectOrderDetailKind must support force parameter');
 assert(commonJs.includes("selectOrderDetailKind('network', true)"),
   'common.js must pass force=true when clicking network details nav link');
-assert(apiJs.includes('loadOrderPage()'),
-  'api.js must call loadOrderPage in renderAfterSync if on orders-page');
+assert(apiJs.includes('loadOrderPage({ silent: true })'),
+  'api.js must call loadOrderPage({ silent: true }) in renderAfterSync if on orders-page');
 assert(apiJs.includes("lastSyncToken = '';"),
   'api.js must reset lastSyncToken on online event to allow immediate sync');
 console.log('✓ Item 7 Passed: Offline cache resilience, online auto-recovery and forced navigation reload fully active.');
@@ -191,8 +191,8 @@ console.log('✓ Item 7 Passed: Offline cache resilience, online auto-recovery a
 // 8. Full-screen table occupation (including 125dvh desktop zoom .8 compensation and visible pagination footer)
 console.log('8. Checking table full-screen layout and card expansion...');
 const toggleCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/detail-view-toggle.css'), 'utf8');
-assert(toggleCss.includes('body.orders-page .order-layout') && toggleCss.includes('min-height: 125dvh !important;'),
-  'detail-view-toggle.css must expand order-layout to 125dvh on desktop to compensate for body zoom: .8');
+assert(toggleCss.includes('body.orders-page .order-layout') && toggleCss.includes('min-height: 100dvh !important;'),
+  'detail-view-toggle.css must expand order-layout to full 100dvh native viewport on desktop');
 assert(toggleCss.includes('body.orders-page .orders-table-card') && toggleCss.includes('flex: 1 1 0% !important;') && toggleCss.includes('min-height: 0 !important;'),
   'detail-view-toggle.css must expand orders-table-card via flex without overflowing the pagination bar');
 assert(toggleCss.includes('body.orders-page .orders-table-card .table-wrap') && toggleCss.includes('max-height: calc(100% - 56px) !important;'),
@@ -231,6 +231,7 @@ function extractFunc(src, name) {
   return m[0];
 }
 
+vm.runInContext(extractFunc(commonJs, 'getNetworkOrderTargetArea'), areaSandbox);
 vm.runInContext(extractFunc(commonJs, 'resolveUserAreaRole'), areaSandbox);
 vm.runInContext(extractFunc(commonJs, 'getOrderAssignedAreaRole'), areaSandbox);
 vm.runInContext(extractFunc(commonJs, 'canUserRetakeNetworkOrder'), areaSandbox);
@@ -239,7 +240,7 @@ const ticketHeidiAccented = {
   id: 'RED-729914',
   detailKind: 'network',
   status: 'en_atencion',
-  category: 'bajo_rendimiento',
+  category: 'verificar_cliente',
   assignedUserId: 'u-heidi',
   assignedUserName: 'Heidi Geraldine Ramiréz Mancilla' // Note the 'é' accent
 };

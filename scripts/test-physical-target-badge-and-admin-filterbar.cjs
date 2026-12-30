@@ -7,7 +7,7 @@ const assert = require('assert');
 console.log('--- TEST: Physical Target (Pueblo/Torre), Sent-to-Physical Badge & Admin Filter Bar ---');
 
 const root = path.join(__dirname, '..');
-const ordenesJs = fs.readFileSync(path.join(root, 'public', 'assets', 'js', 'ordenes.js'), 'utf8').replace(/\r\n/g, '\n');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(root, 'public', 'assets', 'js', 'ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const ordenesHtml = fs.readFileSync(path.join(root, 'public', 'ordenes.html'), 'utf8').replace(/\r\n/g, '\n');
 const cssV2 = fs.readFileSync(path.join(root, 'public', 'assets', 'css', 'orders-design-v2.css'), 'utf8').replace(/\r\n/g, '\n');
 const toggleCss = fs.readFileSync(path.join(root, 'public', 'assets', 'css', 'detail-view-toggle.css'), 'utf8').replace(/\r\n/g, '\n');

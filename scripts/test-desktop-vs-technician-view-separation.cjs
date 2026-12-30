@@ -5,7 +5,7 @@ const vm = require('vm');
 
 console.log('--- TEST: Desktop vs Technician/Mobile View Separation in Planificar ---');
 
-const planificarJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8').replace(/\r\n/g, '\n');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const planificarHtml = fs.readFileSync(path.join(__dirname, '../public/planificar.html'), 'utf8');
 
 // 1. Verify planificar.html has #tech-bottom-nav hidden by default

@@ -8,7 +8,30 @@ let nodeRowsPerPage = 20;
 let nodeLoadSequence = 0;
 let nodeDetailKind = 'physical';
 
-function nodeRemoteParams(){const f=buildNodeFilters();return {windowed:'1',includeRelated:'1',offset:(nodeCurrentPage-1)*nodeRowsPerPage,limit:nodeRowsPerPage,q:document.getElementById('node-search')?.value.trim()||'',zone:f.zone,priority:f.priority};}
+function exportNodesCsv() {
+  const list = filteredNodesList();
+  const headers = ['Clave', 'Pueblo / Colonia', 'Zona', 'Estado', 'Latitud', 'Longitud', 'Antenas Vinculadas', 'Notas'];
+  const rows = list.map(n => {
+    const linked = (typeof getNodeLinkedEquipment === 'function' ? getNodeLinkedEquipment(n.id) : []).map(e => e.name || e.id).join(' | ');
+    return [n.nodeCode || '', n.town || n.name || '', getZoneLabel(n.zone) || '', n.status || 'activo', n.lat ?? '', n.lng ?? '', linked, n.notes || ''];
+  });
+  downloadCsvFile(`wifimex-pueblos-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+}
+
+function nodeRemoteParams() {
+  const f = buildNodeFilters();
+  return {
+    windowed: '1',
+    includeRelated: '1',
+    offset: (nodeCurrentPage - 1) * nodeRowsPerPage,
+    limit: nodeRowsPerPage,
+    q: document.getElementById('node-search')?.value.trim() || '',
+    zone: f.zone,
+    priority: f.priority
+  };
+}
+
+function resetNodePagination(){nodeCurrentPage=1;void loadNodePage();}
 const previousNodeDataPartParams=window.netopsGetDataPartParams;
 window.netopsGetDataPartParams=part=>part==='nodes'?nodeRemoteParams():previousNodeDataPartParams?.(part);
 async function loadNodePage(){const sequence=++nodeLoadSequence;try{const params=nodeRemoteParams();const data=await fetchDataPage('nodes',params);if(sequence!==nodeLoadSequence)return false;const total=Number(data.total)||0;if(total>0&&Number(params.offset)>=total){nodeCurrentPage=Math.max(1,Math.ceil(total/nodeRowsPerPage));return loadNodePage();}state.nodes=Array.isArray(data.nodes)?data.nodes:[];state.equipment=Array.isArray(data.equipment)?data.equipment:[];if(Array.isArray(data.workOrders)&&data.workOrders.length){state.workOrders=data.workOrders;if(typeof saveWorkOrdersToGlobalCache==='function')saveWorkOrdersToGlobalCache(data.workOrders);}state.deletionRequests=Array.isArray(data.deletionRequests)?data.deletionRequests:[];if(typeof _previousStateSaved!=='undefined'&&_previousStateSaved){for(const key of ['nodes','equipment','workOrders','deletionRequests'])_previousStateSaved[key]=cloneData(state[key]);}window.netopsPageMeta=window.netopsPageMeta||{};window.netopsPageMeta.nodes={total,offset:Number(params.offset)||0,limit:nodeRowsPerPage,stats:data.stats||{}};renderNodeSearchOptions();renderNodos();renderDeletionRequests();return true;}catch(error){notify(describeSyncError(error),'err');return false;}}
@@ -171,6 +194,13 @@ async function saveNode() {
     notify('Falta información o la ubicación no es válida. Ejemplo: 17.000000, -99.000000.', 'err');
     return;
   }
+  if (typeof validateRegionalCoordinates === 'function') {
+    const coordCheck = validateRegionalCoordinates(payload.lat, payload.lng);
+    if (!coordCheck.valid) {
+      notify(coordCheck.message, 'err');
+      return;
+    }
+  }
   const exactDuplicate = (state.nodes || []).find(node =>
     !node.deletedAt &&
     node.id !== editingNodeId &&
@@ -258,8 +288,12 @@ function filteredNodesList() {
   return (state.nodes || []).filter(node => {
     if (node.deletedAt) return false;
     if (zone !== 'all' && node.zone !== zone) return false;
-    const st = getEntityPriorityStatus('node', node.id);
-    if (priority !== 'all' && st.key !== priority) return false;
+    if (priority === 'fuera_region') {
+      if (typeof isPlausibleRegionalCoord === 'function' && isPlausibleRegionalCoord(safeFloat(node.lat), safeFloat(node.lng))) return false;
+    } else if (priority !== 'all') {
+      const st = getEntityPriorityStatus('node', node.id);
+      if (st.key !== priority) return false;
+    }
     if (!query) return true;
     return [node.nodeCode, node.town, node.notes, getZoneLabel(node.zone), getNodeLabel(node)].some(val => normalizeName(val).includes(query));
   });
@@ -296,6 +330,18 @@ function renderNodos() {
   set('node-critical', Number.isFinite(Number(stats.critical))?Number(stats.critical):statuses.filter(s => s.key === 'critico').length);
   set('node-warning', Number.isFinite(Number(stats.warning))?Number(stats.warning):statuses.filter(s => s.key === 'atencion').length);
   set('node-request-total', getFilteredNodeDeletionRequests(nodes).length);
+  const geoWarn = document.getElementById('node-geo-warning');
+  if (geoWarn) {
+    const localOut = (state.nodes || []).filter(n => !n.deletedAt && typeof isPlausibleRegionalCoord === 'function' && !isPlausibleRegionalCoord(safeFloat(n.lat), safeFloat(n.lng))).length;
+    const outCount = Number.isFinite(Number(stats.outOfRegion)) ? Number(stats.outOfRegion) : localOut;
+    if (outCount > 0) {
+      geoWarn.hidden = false;
+      geoWarn.innerHTML = `<span><strong>⚠ ${outCount} pueblo(s)</strong> tienen coordenadas fuera de la región operativa (como ubicaciones erróneas o en otro país).</span><button type="button" class="btn br" style="padding:5px 10px;font-size:12px;" onclick="filterOutOfRegionNodes()">Ver y corregir</button>`;
+    } else {
+      geoWarn.hidden = true;
+      geoWarn.innerHTML = '';
+    }
+  }
   const wrap = document.getElementById('nodos-grid');
   if (!wrap) return;
   if (!nodes.length) { nodeCurrentPage = 1; wrap.innerHTML = '<div class="empty-state">No hay pueblos para el filtro actual.</div>'; return; }
@@ -307,8 +353,10 @@ function renderNodos() {
   wrap.innerHTML = `<div class="list-grid">${visibleNodes.map(node => {
     const st = getEntityPriorityStatus('node', node.id);
     const detailCount = getEntityOpenDetails('node', node.id).length;
+    const outOfRegion = typeof isPlausibleRegionalCoord === 'function' && !isPlausibleRegionalCoord(safeFloat(node.lat), safeFloat(node.lng));
+    const geoBadge = outOfRegion ? `<span class="badge critical" style="font-size:10px;padding:2px 7px;margin-left:6px;">Fuera de región</span>` : '';
     return `<article class="entity-card pueblo-card ${st.key}">
-      <div class="entity-title"><div><h3>${nodeEscape(getNodeLabel(node))}</h3></div><span class="badge" style="background:${st.color}22;color:${st.color};border-color:${st.color}55">${st.label}</span></div>
+      <div class="entity-title"><div><h3>${nodeEscape(getNodeLabel(node))}${geoBadge}</h3></div><span class="badge" style="background:${st.color}22;color:${st.color};border-color:${st.color}55">${st.label}</span></div>
       <div class="meta-list"><div class="meta-row"><span>Ubicaci&oacute;n</span><strong>${nodeEscape(`${Number(node.lat).toFixed(6)}, ${Number(node.lng).toFixed(6)}`)}</strong></div><div class="meta-row"><span>Detalles pendientes</span><strong>${detailCount}</strong></div></div>
       <div class="antenna-icon-actions node-icon-actions"><button class="ant-icon-btn primary" title="Ver detalles" aria-label="Ver detalles" onclick="openNodeDetails('${node.id}')"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button><button class="ant-icon-btn add" title="Agregar detalle" aria-label="Agregar detalle" onclick="openNodeDetails('${node.id}', true)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button><button class="ant-icon-btn edit" title="Editar nodo" aria-label="Editar nodo" onclick="editNode('${node.id}')"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><button class="ant-icon-btn delete" title="${userHasRole('administrador','admin') ? 'Eliminar' : 'Solicitar baja'}" aria-label="${userHasRole('administrador','admin') ? 'Eliminar' : 'Solicitar baja'}" onclick="deleteNode('${node.id}')"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 10v6M14 10v6"/></svg></button></div>
     </article>`;
@@ -317,6 +365,12 @@ function renderNodos() {
     button.title = 'Editar pueblo';
     button.setAttribute('aria-label', 'Editar pueblo');
   });
+}
+
+function filterOutOfRegionNodes() {
+  const sel = document.getElementById('node-filter-priority');
+  if (sel) sel.value = 'fuera_region';
+  resetNodePagination();
 }
 
 function renderNodePagination(total, rangeStart, rangeEnd, totalPages) {
@@ -364,6 +418,7 @@ function renderDeletionRequests() {
   const totalEl = document.getElementById('node-request-total');
   let requests = getFilteredNodeDeletionRequests();
   if (totalEl) totalEl.textContent = requests.length;
+  if (typeof renderAntennaDeletionRequests === 'function') renderAntennaDeletionRequests();
   if (!wrap) return;
   const user = getCurrentUser();
   if (!userHasRole('administrador','admin')) requests = requests.filter(req => req.requestedByUserId === user.id);
@@ -387,7 +442,10 @@ function resetNodeDetailForm() {
   const loc = document.getElementById('node-detail-location');
   if (loc) loc.value = '';
   const category = document.getElementById('node-detail-category');
-  if (category) category.value = '';
+  if (category) {
+    category.value = '';
+    if (typeof syncWirelessCategorySelector === 'function') syncWirelessCategorySelector(category, '');
+  }
   updateNodeDetailRequirements();
   document.getElementById('node-detail-type').value = 'comunidad';
   document.getElementById('node-detail-priority').value = 'baja';
@@ -400,7 +458,14 @@ function renderNodeDetailCategoryOptions(selected = '') {
   if (!select) return;
   const options = detailCategoriesForKind(nodeDetailKind);
   select.innerHTML = `<option value="">-- Selecciona una categoría --</option>${options.map(([id,label]) => `<option value="${nodeEscape(id)}">${nodeEscape(label)}</option>`).join('')}`;
-  select.value = options.some(([id]) => id === selected) ? selected : '';
+  if (typeof ensureWirelessCategoryHiddenOption === 'function') ensureWirelessCategoryHiddenOption(select);
+  select.value = (selected === 'antena_inalambrica_proposito' || options.some(([id]) => id === selected)) ? selected : '';
+  if (typeof syncWirelessCategorySelector === 'function') {
+    const modeVal = selected === 'antena_inalambrica_proposito'
+      ? 'antena_inalambrica_proposito'
+      : (selected === 'antena_inalambrica' ? undefined : '');
+    syncWirelessCategorySelector(select, modeVal, updateNodeDetailRequirements);
+  }
   updateNodeDetailRequirements();
 }
 
@@ -492,7 +557,7 @@ function setupNodeDetailEscapeNavigation() {
 }
 
 function openNodeDetails(id, focusAdd = false) {
-  if (!document.getElementById('node-detail-phone')) document.getElementById('node-detail-client')?.closest('.fi')?.insertAdjacentHTML('afterend', '<div class="fi"><label>Numero telefonico <span class="optional-label">Opcional</span></label><input id="node-detail-phone" type="tel" placeholder="Numero de telefono (opcional)"></div>');
+  if (!document.getElementById('node-detail-phone')) document.getElementById('node-detail-client')?.closest('.fi')?.insertAdjacentHTML('afterend', '<div class="fi"><label>Número telefónico <span class="optional-label">Opcional</span></label><input id="node-detail-phone" type="tel" placeholder="Número telefónico (opcional)"></div>');
   const node = (state.nodes || []).find(item => item.id === id && !item.deletedAt); if (!node) return;
   const detailField = document.getElementById('node-detail-text')?.closest('.fi');
   if (detailField && !document.getElementById('node-detail-category')) {
@@ -515,7 +580,16 @@ async function saveNodeDetail() {
   const text = document.getElementById('node-detail-text').value.trim();
   const category = document.getElementById('node-detail-category')?.value || '';
   if (!category) { notify('Selecciona la categoria.', 'err'); return; }
+  if (typeof validateWirelessCategorySelector === 'function' && !validateWirelessCategorySelector('node-detail-category')) {
+    notify('Indica si la antena inalámbrica debe ser completa o es inalámbrica a propósito.', 'err');
+    return;
+  }
   if (category !== 'antena_desconectada' && !text) { notify('Escribe el detalle.', 'err'); return; }
+  const selectedPriority = document.getElementById('node-detail-priority')?.value || 'media';
+  if (String(category).toLowerCase() === 'detalle_modem_red' && !['media', 'alta', 'muy_alta'].includes(selectedPriority)) {
+    notify('Los detalles de módem deben tener prioridad Media, Alta o Muy alta.', 'err');
+    return;
+  }
   const detailLocation = parseOptionalLocation(document.getElementById('node-detail-location')?.value);
   const linkedEquipment = getNodeLinkedEquipment(node.id)[0] || null;
   const payload = { clientName: document.getElementById('node-detail-client')?.value.trim() || '', clientPhone: document.getElementById('node-detail-phone')?.value.trim() || '', category, detailKind:nodeDetailKind, title: text || detailCategoryLabel(category), description: text, detailLocation: detailLocation.location, lat: detailLocation.lat || '', lng: detailLocation.lng || '', equipmentId: linkedEquipment?.id || '', equipmentName: linkedEquipment?.name || '', visitType: 'comunidad', priority: document.getElementById('node-detail-priority').value, updatedAt:new Date().toISOString() };
@@ -557,13 +631,17 @@ function editNodeDetail(id, fromReadView = false) {
   if (phone) phone.value = d.clientPhone || d.phone || '';
   renderNodeDetailCategoryOptions(d.category || 'otro');
   const category = document.getElementById('node-detail-category');
-  if (category) category.value = d.category || 'otro';
+  if (category) {
+    category.value = d.category || 'otro';
+    if (typeof syncWirelessCategorySelector === 'function') syncWirelessCategorySelector(category, d.category || 'otro', updateNodeDetailRequirements);
+  }
   updateNodeDetailRequirements();
   document.getElementById('node-detail-text').value = d.title || d.description || '';
   const loc = document.getElementById('node-detail-location');
   if (loc) loc.value = d.detailLocation || '';
   document.getElementById('node-detail-type').value = d.visitType || 'comunidad';
   document.getElementById('node-detail-priority').value = d.priority || 'media';
+  updateNodeDetailRequirements();
   const btn = document.getElementById('node-detail-save-btn');
   if (btn) btn.textContent = 'Actualizar detalle';
   document.getElementById('node-detail-text')?.focus();
@@ -578,10 +656,10 @@ async function markNodeDetailDone(id) {
         d.clientName = completion.clientName;
         d.clientPhone = completion.clientPhone;
         d.detailLocation = completion.detailLocation;
-        d.technicianReport = completion.technicianReport;
       }
+      if (completion.technicianReport) d.technicianReport = completion.technicianReport;
       d.status='completada';
-      d.completedAt=new Date().toISOString();
+      d.completedAt=completion.completedAt || new Date().toISOString();
       setUpdatedAudit(d, completion.withInformation ? 'completó detalle de pueblo con información' : 'marcó listo detalle de pueblo');
       const saved = await saveRecordWithAudit('workOrders',d,auditStart);
       if (!saved) return false;
@@ -597,6 +675,9 @@ async function markNodeDetailDone(id) {
 }
 
 function updateNodeDetailRequirements() {
+  if (typeof syncModemDetailPriorityConstraint === 'function') {
+    syncModemDetailPriorityConstraint('node-detail-category', 'node-detail-priority');
+  }
   const category = document.getElementById('node-detail-category')?.value || '';
   const textarea = document.getElementById('node-detail-text');
   const field = textarea?.closest('.fi');
@@ -689,11 +770,11 @@ function renderNodeDetailList() {
     const loc = getLocationDisplay(d.detailLocation || '');
     const locationHtml = loc.url
       ? `<a class="order-location-link" href="${nodeEscape(loc.url)}" target="_blank" rel="noopener">Abrir Maps</a><div class="order-location-muted">${nodeEscape(loc.label)}</div>`
-      : `<div class="order-location-muted ${loc.hasLocation ? '' : 'no-location'}">${nodeEscape(loc.label || 'Sin ubicacion')}</div>`;
+      : `<div class="order-location-muted ${loc.hasLocation ? '' : 'no-location'}">${nodeEscape(loc.label || 'Sin ubicación')}</div>`;
     return `<div class="detail-item ${done ? 'done' : ''}">
       <div class="detail-card-folio"><span>Número de orden</span><strong>${nodeEscape(getWorkOrderFolio(d))}</strong></div>
       ${d.clientName ? `<div class="detail-title detail-client-name">${nodeEscape(d.clientName)}</div>` : ''}
-      <div class="detail-title detail-category-name">Categoria: ${nodeEscape(detailCategoryLabel(d.category))}</div>
+      <div class="detail-title detail-category-name">Categoría: ${nodeEscape(detailCategoryLabel(d.category))}${(typeof isInformationalNonDetailCategory === 'function' ? isInformationalNonDetailCategory(d.category) : d.category === 'antena_inalambrica_proposito') ? ' <span class="badge plan-nonreal-badge" style="margin-left:6px;">No cuenta como detalle</span>' : ''}</div>
       <div class="detail-title detail-description">${nodeEscape(getWorkOrderRequestedText(d, detailCategoryLabel(d.category)))}</div>
       <div class="detail-meta"><span>${d.detailKind === 'network' ? 'Red' : 'Físico'}</span><span>${nodeEscape(pl(d.priority || 'media'))}</span><span>${nodeEscape(vl(d.visitType || 'comunidad'))}</span><span>${nodeEscape(detailStatus.label)}</span>${req ? `<span class="badge warning">${req.status === 'code_ready' ? 'Código listo' : 'Solicitud enviada'}</span>` : ''}</div>
       <div class="detail-location">${locationHtml}</div>

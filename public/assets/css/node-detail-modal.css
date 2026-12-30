@@ -62,14 +62,14 @@ html:has(#node-mo.open),body:has(#node-mo.open){overflow:hidden!important}
 @media(min-width:981px){body:not(.sidebar-collapsed) #node-mo{left:var(--sidebar-open)!important}body.sidebar-collapsed #node-mo{left:var(--sidebar-closed)!important}}
 @media(max-width:720px){#node-mo{padding:8px!important}#node-mo>.md{width:calc(100vw - 16px)!important;max-height:calc(100dvh - 16px)!important;padding:0 16px 20px!important}#node-mo .modal-head{margin:0 -16px 18px!important;padding:16px 64px 16px 78px!important;min-height:88px!important}#node-mo .modal-head:before{left:16px;top:17px;width:52px;height:52px}#node-mo .modal-head:after{left:29px;top:30px;width:26px;height:26px}#node-mo .modal-head>.btn{right:14px!important;top:20px!important;width:44px!important;height:44px!important;min-width:44px!important}#node-mo .modal-grid{grid-template-columns:1fr!important;gap:0!important}#node-mo .card-actions{grid-template-columns:1fr!important}}
 
-/* El zoom de escritorio tambien escala position:fixed; se compensa para cubrir el viewport real. */
+/* Modal cubre todo el viewport nativo al 100% en escritorio. */
 @media(min-width:901px){
   body.nodes-page #node-mo{
     inset:0!important;
     left:0!important;
     right:auto!important;
-    width:125vw!important;
-    height:125dvh!important;
+    width:100vw!important;
+    height:100dvh!important;
     max-width:none!important;
     box-sizing:border-box!important;
   }

@@ -34,9 +34,9 @@ const expected = {
   material: ['materials'],
   nodos: ['nodes'],
   ordenes: ['operations', 'people'],
-  planificar: ['materials', 'people', 'planning'],
+  planificar: ['planning'],
   rutas: ['routes'],
-  'tecnico-ruta': ['materials', 'people', 'planning'],
+  'tecnico-ruta': ['planning'],
   tecnicos: ['people']
 };
 

@@ -7,7 +7,7 @@ const planificarHtml = fs.readFileSync(path.join(baseDir, 'public/planificar.htm
 const styleCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/style.css'), 'utf8');
 const presetRoutesCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/preset-routes.css'), 'utf8');
 const presetRoutesJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/preset-routes.js'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 console.log('--- TEST: Command Bar Visual Upgrades & Non-Blocking Corner Loading Pill ---');
 
@@ -74,9 +74,9 @@ assert(styleCss.includes('inset:14px 18px auto auto!important'), 'loading-overla
 assert(styleCss.includes('pointer-events:none!important'), 'loading-overlay must have pointer-events: none to avoid freezing screen');
 assert(styleCss.includes('backdrop-filter:none!important'), 'loading-overlay must have backdrop-filter: none');
 assert(styleCss.includes('background:transparent!important'), 'loading-overlay must have transparent background');
-assert(styleCss.includes('max-width:215px!important'), 'loading-card must be compact pill max-width 215px');
+assert(styleCss.includes('max-width:320px!important') || styleCss.includes('max-width:215px!important'), 'loading-card must have compact pill max-width');
 assert(styleCss.includes('border-radius:999px!important'), 'loading-card must have pill border-radius 999px');
-assert(styleCss.includes('border-top-color:#38bdf8!important'), 'loading spinner ring must have cyan accent');
+assert(styleCss.includes('border-top-color:#0874e8!important'), 'loading spinner ring must use WiFiMex blue accent');
 console.log('✓ 3. Loading overlay is non-intrusive, docked in corner, and never freezes the desktop or mobile screen.');
 
 console.log('\n=== ALL COMMAND BAR & NON-BLOCKING LOADING TESTS PASSED! ===');

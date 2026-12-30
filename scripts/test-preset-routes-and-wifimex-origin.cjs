@@ -18,7 +18,7 @@ const presetRoutesPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'p
 const presetRoutesCode = fs.readFileSync(presetRoutesPath, 'utf8');
 
 const planificarPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js');
-const planificarCode = fs.readFileSync(planificarPath, 'utf8');
+const planificarCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(planificarPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 const SHARED_PLAN_ID = '__shared__';
 
@@ -55,6 +55,9 @@ const sandbox = {
   root: {},
   console: console,
   normalizeName: (s) => String(s || '').trim().toLowerCase(),
+  escapeHtml: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+  escapeAttr: (s) => String(s ?? '').replace(/"/g, '&quot;'),
+  isNonRealDetailCategory: (c) => String(c || '').trim().toLowerCase() === 'antena_inalambrica_proposito',
   sortDetailsByPriority: (arr) => arr || [],
   safeFloat: (v, def) => Number(v) || def || 0,
   userHasRole: () => false,

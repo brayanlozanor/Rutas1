@@ -157,7 +157,7 @@ assert(explicitEntrega.includes('ENTREGA DE MATERIAL'), 'renderOficioHTML respec
 
 // 8. Verify Technician Mobile Plan View (planificar.html & planificar.js) Signature Flow
 const planHtml = fs.readFileSync(path.join(baseDir, 'public/planificar.html'), 'utf8');
-const planJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/planificar.js'), 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const commonJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/common.js'), 'utf8');
 
 assert(planHtml.includes('id="material-signature-mo"'), 'planificar.html must contain material-signature-mo for mobile view');

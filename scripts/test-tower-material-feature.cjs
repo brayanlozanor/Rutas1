@@ -156,8 +156,7 @@ assert.strictEqual(eq2.towerMaterialUpdatedByName, 'Soporte NetOps');
 console.log('✓ Subsequent re-editing preserves previous values and allows partial/full updates by Soporte & Admin.');
 
 // 5. Verify non-strict UI integration: eye-catching button & reminder
-const planificarJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8');
-const tecnicoRutaJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/tecnico-ruta.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const commonJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/common.js'), 'utf8');
 const relationalStoreJs = fs.readFileSync(path.join(__dirname, '../relational-store.js'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '../public/assets/css/tower-material-modal.css'), 'utf8');
@@ -170,10 +169,6 @@ assert(detailRowMatch && !detailRowMatch[0].includes('btn-tower-callout') && !de
 
 assert(planificarJs.includes('tech-summary-tower-reminder'), 'planificar.js must include tech-summary-tower-reminder in completion summary');
 assert(planificarJs.includes('openTechnicianCompletionSummary(detail)'), 'saveTechnicianCompletion must open standard completion summary');
-assert(tecnicoRutaJs.includes('btn-tower-callout'), 'tecnico-ruta.js must include btn-tower-callout');
-assert(tecnicoRutaJs.includes('tech-stop-head') && tecnicoRutaJs.includes('${towerBtn}'), 'tecnico-ruta.js must place towerBtn next to stop name');
-const techDetailMatch = tecnicoRutaJs.match(/function renderTechDetail[\s\S]*?return `[\s\S]*?<\/div>\s*`;\r?\n\s*}/);
-assert(techDetailMatch && !techDetailMatch[0].includes('btn-tower-callout'), 'renderTechDetail must NOT contain tower material button');
 
 assert(commonJs.includes('tower-mat-radios'), 'common.js must include tower-mat-radios field');
 assert(relationalStoreJs.includes('tower_radios'), 'relational-store.js must persist tower_radios');

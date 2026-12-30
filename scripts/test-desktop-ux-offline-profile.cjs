@@ -147,8 +147,8 @@ function extractFunc(source, name) {
     assert.ok(commonJs.includes('SIDEBAR_PROFILE_ICON') && commonJs.includes('SIDEBAR_LOGOUT_ICON'));
     const navMatch = commonJs.match(/const NAV_ITEMS = \[[\s\S]*?\];/);
     assert.ok(navMatch, 'NAV_ITEMS must exist');
-    const svgMatches = navMatch[0].match(/stroke-width="1\.8"/g) || [];
-    assert.ok(svgMatches.length >= 10, 'All NAV_ITEMS must use Lucide inline SVGs with stroke-width="1.8"');
+    const svgMatches = navMatch[0].match(/stroke-width="(?:1\.8|2(?:\.\d+)?)"/g) || [];
+    assert.ok(svgMatches.length >= 10, 'All NAV_ITEMS must use crisp Lucide inline SVGs');
     assert.ok(!sidebarCss.includes('content:"⏻"'), 'Legacy unicode power symbol must be removed from sidebar-compact.css');
     assert.ok(commonJs.includes('assets/css/theme-pro.css') && commonJs.includes('assets/js/perfil.js'), 'common.js must auto-inject theme-pro.css and perfil.js');
     assert.ok(themeProCss.includes('--accent:') && themeProCss.includes('--accent-soft:') && themeProCss.includes('--app-font-scale:'));
@@ -269,6 +269,9 @@ function extractFunc(source, name) {
               if (/SELECT id, name, deleted_at FROM users WHERE lower\(username\) = lower\(\?\) AND id <> \?/i.test(sql)) {
                 const [u, excludeId] = bound;
                 return [...users.values()].find(row => row.id !== excludeId && row.username.toLowerCase() === String(u).toLowerCase()) || null;
+              }
+              if (/SELECT active, status, deleted_at FROM users WHERE id = \?/i.test(sql)) {
+                return users.get(bound[0]) || null;
               }
               if (/FROM sync_meta/i.test(sql)) return { updated_at: '2026-11-23T00:00:00.000Z' };
               return null;

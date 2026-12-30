@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const planificarJs = fs.readFileSync('public/assets/js/planificar.js', 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(('public/assets/js/planificar.js').replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const techCss = fs.readFileSync('public/assets/css/technician-dashboard.css', 'utf8');
 
 console.log('Testing Technician Inter-Town Distances & Privacy-Safe Realtime Weather...');

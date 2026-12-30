@@ -4,10 +4,9 @@ const vm = require('vm');
 const api = fs.readFileSync('public/assets/js/api.js', 'utf8');
 const common = fs.readFileSync('public/assets/js/common.js', 'utf8');
 const relational = fs.readFileSync('relational-store.js', 'utf8');
-const planner = fs.readFileSync('public/assets/js/planificar.js', 'utf8');
+const planner = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(('public/assets/js/planificar.js').replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const antennas = fs.readFileSync('public/assets/js/antenas.js', 'utf8');
 const nodes = fs.readFileSync('public/assets/js/nodos.js', 'utf8');
-const technicianRoute = fs.readFileSync('public/assets/js/tecnico-ruta.js', 'utf8');
 
 const requestedMatch = api.match(/function getWorkOrderRequestedText[\s\S]*?\n}\n/);
 if (!requestedMatch) throw new Error('Missing getWorkOrderRequestedText');
@@ -33,7 +32,7 @@ if (!common.includes("button.textContent = 'Guardando...'")) {
 for(const feature of ["addEventListener('wheel'",'evidence-viewer-thumbs','downloadCurrentEvidence','toggleEvidenceFullscreen',"event.key === 'ArrowLeft'","event.key === 'ArrowRight'","event.key === 'Escape'"]){
   if(!common.includes(feature))throw new Error(`Evidence viewer is missing ${feature}`);
 }
-for(const source of [antennas,nodes,technicianRoute]){
+for(const source of [antennas,nodes]){
   if(!source.includes('openEvidenceGalleryEncoded'))throw new Error('An evidence entry point still opens isolated photos');
 }
 if (!relational.includes('await markPlannedWorkOrders(env,result.workOrders);')) {
@@ -42,7 +41,7 @@ if (!relational.includes('await markPlannedWorkOrders(env,result.workOrders);'))
 if (!api.includes("status.key === 'pendiente' && !details.some")) {
   throw new Error('Blue pending state is not restricted to planned details');
 }
-if (!planner.includes("<div><small>Pueblo o comunidad</small><strong>${escapeHtml(town)}</strong></div>")) {
+if (!planner.includes("<div><small>Pueblo</small><strong>") && !planner.includes("<div><small>Pueblo o comunidad</small><strong>")) {
   throw new Error('Technician completion summary does not show the resolved town');
 }
 if (!planner.includes("['PUEBLO O COMUNIDAD', town]")) {

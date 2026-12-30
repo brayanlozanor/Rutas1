@@ -14,7 +14,7 @@ const cssPath1 = path.join(__dirname, '..', 'public', 'assets', 'css', 'orders-d
 const cssPath2 = path.join(__dirname, '..', 'public', 'assets', 'css', 'detail-view-toggle.css');
 const htmlPath = path.join(__dirname, '..', 'public', 'ordenes.html');
 
-const ordenesJs = fs.readFileSync(ordenesJsPath, 'utf8').replace(/\r\n/g, '\n');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(ordenesJsPath.replace(/ordenes\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const css1 = fs.readFileSync(cssPath1, 'utf8').replace(/\r\n/g, '\n');
 const css2 = fs.readFileSync(cssPath2, 'utf8').replace(/\r\n/g, '\n');
 const html = fs.readFileSync(htmlPath, 'utf8').replace(/\r\n/g, '\n');
@@ -56,18 +56,18 @@ console.log('✓ Item 4 Passed: Modal titles and step 3 header dynamically adapt
 // 5. Check Detail Modal (Report) Header and Banner
 console.log('5. Checking openOrderTechnicianReport modal title and banner...');
 assert(ordenesJs.includes("(completed ? 'Registro físico concluido' : 'Registro de detalle físico')"), 'openOrderTechnicianReport must show physical header title');
-assert(ordenesJs.includes('<strong>Registro de detalle físico:</strong> Este registro documenta una necesidad física en sitio o antena para su consulta y resolución en una ruta técnica posterior.'), 'openOrderTechnicianReport must explain physical log role');
+assert(ordenesJs.includes('<strong>Detalle físico en campo:</strong>'), 'openOrderTechnicianReport must explain physical log role');
 assert(ordenesJs.includes("order.detailKind === 'network' && reopenCount > 0"), 'openOrderTechnicianReport must only show reopen badge for network');
 console.log('✓ Item 5 Passed: Detail modal displays proper physical titles, banners and omits chat/reopen.');
 
 // 6. Check Table Row Rendering in renderWOs
 console.log('6. Checking renderWOs table row classes and actions...');
-assert(ordenesJs.includes("const isNetworkRow = w.detailKind === 'network';"), 'renderWOs must distinguish network row');
+assert(ordenesJs.includes("const isNetworkRow = w.detailKind === 'network' && !isMirroredModemInRes;"), 'renderWOs must distinguish network row');
 assert(ordenesJs.includes("isNetworkRow && pendingAction.requiresMyAction ? 'order-row-action-required' : ''"), 'action-required tr class must only apply to network');
 assert(ordenesJs.includes("isNetworkRow && pendingAction.waitingOther ? 'order-row-waiting-counterparty' : ''"), 'waiting-counterparty tr class must only apply to network');
 assert(ordenesJs.includes("isNetworkRow && reopenCount > 0 ?"), 'reopen count badge in folio cell must only apply to network');
 assert(ordenesJs.includes("isNetworkRow && pendingAction.requiresMyAction ?"), 'pending action pill in state cell must only apply to network');
-assert(ordenesJs.includes("title=\"Ver registro físico\""), 'physical action must have clean "Ver registro físico" view button');
+assert(ordenesJs.includes('class="btn order-view-report"') && ordenesJs.includes("'Ver registro físico'"), 'physical action must have clean "Ver registro físico" view button');
 console.log('✓ Item 6 Passed: Table rows clean of counterparty alerts, badges and buttons in physical mode.');
 
 console.log('\n=== ALL PHYSICAL DETAILS CLEANUP TESTS PASSED SUCCESSFULLY! ===\n');

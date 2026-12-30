@@ -25,7 +25,7 @@ assert(cssContent.includes('.mini-urgency-tag.tag-nunca'), 'CSS missing .mini-ur
 console.log('✓ CSS styles for Nunca atendidos and all 4 urgency levels verified.');
 
 // 2. Read and test planificar.js implementations
-const jsContent = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8');
+const jsContent = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // Mock browser environment for evaluating the coverage logic
 const vm = require('vm');

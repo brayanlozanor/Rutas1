@@ -54,7 +54,7 @@ function initAntenasPage() {
 
 function fillAntennaZoneFilters() {
   const el = document.getElementById('ant-filter-zone');
-  if (el) el.innerHTML = '<option value="all">Todas las zonas</option>' + REGS.map(r => `<option value="${r.id}">${r.n}</option>`).join('');
+  if (el) el.innerHTML = '<option value="all">Todas las zonas</option>' + REGS.map(r => `<option value="${antennaEscape(r.id)}">${antennaEscape(r.n)}</option>`).join('');
 }
 
 function renderAntennaSearchOptions() {
@@ -128,8 +128,12 @@ function getFilteredAntennas(index = buildAntennaPriorityIndex()) {
   return (state.equipment || []).filter(eq => {
     if (eq.deletedAt) return false;
     if (zone !== 'all' && eq.region !== zone) return false;
-    const st = index.statusByEquipment.get(eq.id) || getPriorityStatusFromDetails([]);
-    if (priority !== 'all' && st.key !== priority) return false;
+    if (priority === 'fuera_region') {
+      if (typeof isPlausibleRegionalCoord === 'function' && isPlausibleRegionalCoord(safeFloat(eq.lat), safeFloat(eq.lng))) return false;
+    } else if (priority !== 'all') {
+      const st = index.statusByEquipment.get(eq.id) || getPriorityStatusFromDetails([]);
+      if (st.key !== priority) return false;
+    }
     if (!query) return true;
     const haystack = `${eq.name || ''} ${eq.ip || ''} ${eq.ssid || ''} ${getZoneLabel(eq.region)}`.toLowerCase();
     return normalizeName(haystack).includes(query);
@@ -159,6 +163,13 @@ async function saveAntenna() {
   let antennaToSave=null;
   const lat = safeFloat(document.getElementById('ant-lat').value);
   const lng = safeFloat(document.getElementById('ant-lng').value);
+  if (typeof validateRegionalCoordinates === 'function') {
+    const coordCheck = validateRegionalCoordinates(lat, lng);
+    if (!coordCheck.valid) {
+      notify(coordCheck.message, 'err');
+      return;
+    }
+  }
   const payload = { name: document.getElementById('ant-name').value.trim(), ip: document.getElementById('ant-ip').value.trim(), ssid: document.getElementById('ant-ssid').value.trim(), lat, lng, type: document.getElementById('ant-type').value, notes: document.getElementById('ant-notes').value.trim(), region: getNearestRegion(lat, lng), status:'online' };
   if (!payload.name || isNaN(payload.lat) || isNaN(payload.lng)) { notify('Captura nombre y coordenadas válidas.', 'err'); return; }
   if (editingAntennaId) {
@@ -202,6 +213,55 @@ function renderAntennaStats(index = buildAntennaPriorityIndex(), filteredAntenna
   set('ant-critical', Number.isFinite(Number(stats.critical))?Number(stats.critical):statuses.filter(s=>s.key==='critico').length);
   set('ant-warning', Number.isFinite(Number(stats.warning))?Number(stats.warning):statuses.filter(s=>s.key==='atencion').length);
   set('ant-clear', Number.isFinite(Number(stats.clear))?Number(stats.clear):statuses.filter(s=>s.key==='despejado').length);
+  const geoWarn = document.getElementById('ant-geo-warning');
+  if (geoWarn) {
+    const localOut = (state.equipment || []).filter(e => !e.deletedAt && typeof isPlausibleRegionalCoord === 'function' && !isPlausibleRegionalCoord(safeFloat(e.lat), safeFloat(e.lng))).length;
+    const outCount = Number.isFinite(Number(stats.outOfRegion)) ? Number(stats.outOfRegion) : localOut;
+    if (outCount > 0) {
+      geoWarn.hidden = false;
+      geoWarn.innerHTML = `<span><strong>⚠ ${outCount} antena(s)</strong> tienen coordenadas fuera de la región operativa (pueden distorsionar el mapa).</span><button type="button" class="btn br" style="padding:5px 10px;font-size:12px;" onclick="filterOutOfRegionAntennas()">Ver y corregir</button>`;
+    } else {
+      geoWarn.hidden = true;
+      geoWarn.innerHTML = '';
+    }
+  }
+}
+
+function filterOutOfRegionAntennas() {
+  const sel = document.getElementById('ant-filter-priority');
+  if (sel) sel.value = 'fuera_region';
+  resetAntennaPagination();
+}
+
+function renderAntennaDeletionRequests() {
+  const wrap = document.getElementById('ant-requests');
+  if (!wrap) return;
+  const isAdmin = typeof userHasRole === 'function' && userHasRole('administrador', 'admin');
+  const user = typeof getCurrentUser === 'function' ? getCurrentUser() : {};
+  let reqs = (typeof getPendingDeletionRequests === 'function' ? getPendingDeletionRequests() : []).filter(r => getRequestTargetType(r) === 'equipment');
+  if (!isAdmin) reqs = reqs.filter(r => r.requestedByUserId === user.id);
+  if (!reqs.length) { wrap.innerHTML = '<div class="empty-state">No hay solicitudes de eliminación de antenas pendientes.</div>'; return; }
+  wrap.innerHTML = reqs.map(req => {
+    const label = typeof getRequestTargetLabel === 'function' ? getRequestTargetLabel(req) : (req.targetName || req.targetId || 'Antena');
+    return `<div class="delete-request"><div class="entity-title"><div><h3 style="font-size:16px">${antennaEscape(label)}</h3><div class="entity-sub">Antena - Solicitó: ${antennaEscape(req.requestedByName || 'usuario')}</div></div><span class="badge warning">Pendiente</span></div><div class="card-actions">${isAdmin ? `<button class="btn bg2" onclick="approveDeletionRequest('${req.id}')">Aprobar</button><button class="btn bgh" onclick="rejectDeletionRequest('${req.id}')">Rechazar</button>` : ''}</div></div>`;
+  }).join('');
+}
+
+function exportAntennasCsv() {
+  const index = buildAntennaPriorityIndex();
+  const list = getFilteredAntennas(index);
+  const headers = ['Nombre', 'IP', 'SSID', 'Tipo', 'Zona', 'Latitud', 'Longitud', 'Estado', 'Detalles Pendientes', 'Material Torre'];
+  const rows = list.map(eq => {
+    const st = index.statusByEquipment.get(eq.id) || getPriorityStatusFromDetails([]);
+    const details = index.detailsByEquipment.get(eq.id) || [];
+    const towerSummary = typeof getTowerMaterialShortSummary === 'function' ? getTowerMaterialShortSummary(eq) : '';
+    return [eq.name || '', eq.ip || '', eq.ssid || '', eq.type || '', getZoneLabel(eq.region) || '', eq.lat ?? '', eq.lng ?? '', st.label || '', details.length, towerSummary || ''];
+  });
+  downloadCsvFile(`wifimex-antenas-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+}
+
+function renderDeletionRequests() {
+  return renderAntennaDeletionRequests();
 }
 
 function renderAntenas() {
@@ -209,6 +269,7 @@ function renderAntenas() {
   const wrap = document.getElementById('antenas-grid'); if (!wrap) return;
   const antennas = getFilteredAntennas(index);
   renderAntennaStats(index, antennas);
+  renderAntennaDeletionRequests();
   if (!antennas.length) { antennaCurrentPage = 1; wrap.innerHTML = '<div class="empty-state">No hay antenas para el filtro actual.</div>'; return; }
   const total=Number(window.netopsPageMeta?.equipment?.total)||antennas.length;
   const totalPages = Math.max(1, Math.ceil(total / antennaRowsPerPage));
@@ -224,7 +285,9 @@ function renderAntenas() {
     const towerSummary = typeof getTowerMaterialShortSummary === 'function' ? getTowerMaterialShortSummary(eq) : '';
     const hasTowerData = !!(eq.towerSections || eq.towerRadios || eq.towerBatteries || eq.towerPanels || eq.towerExtraNotes || eq.towerMaterialNotes || (Array.isArray(eq.towerMaterialPhotos) && eq.towerMaterialPhotos.length) || hasBalancerPhotos);
     const balancerBadge = isBalancer ? `<span class="badge balancer-badge" style="background:#ede9fe;color:#6d28d9;border:1px solid #c4b5fd;font-size:10px;padding:2px 7px;margin-left:6px;vertical-align:middle;">Balanceador</span>` : '';
-    return `<article class="entity-card antenna-compact-card ${st.key}"><div class="entity-title"><div><h3 style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">${antennaEscape(eq.name || 'Antena')}${balancerBadge}</h3><div class="entity-sub">${antennaEscape(getZoneLabel(eq.region))}</div></div><span class="badge" style="background:${st.color}22;color:${st.color};border-color:${st.color}55">${st.label}</span></div><div class="meta-list antenna-compact-meta"><div class="meta-row"><span>Coordenadas</span><strong>${antennaEscape(`${Number(eq.lat).toFixed(6)}, ${Number(eq.lng).toFixed(6)}`)}</strong></div><div class="meta-row"><span>Detalles pendientes</span><strong>${details.length}</strong></div><div class="meta-row tower-summary-row" style="cursor:pointer;" onclick="openTowerMaterialModal('${eq.id}')" title="Clic para ver o registrar ${isBalancer ? 'inventario de torre y módems por puerto MikroTik' : 'material de torre'}"><span>${isBalancer ? 'Torre / MikroTik' : 'Torre'}</span><strong style="color:${(hasTowerData || isBalancer) ? '#0284c7' : '#94a3b8'};font-weight:600;font-size:12px;">${antennaEscape((hasTowerData || isBalancer) ? towerSummary : 'Sin registrar')}</strong></div></div><div class="antenna-icon-actions"><button class="ant-icon-btn tower" title="${isBalancer ? 'Inventario de torre y módems por puerto MikroTik' : 'Material e infraestructura de torre'}" aria-label="Material de torre" onclick="openTowerMaterialModal('${eq.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M4 22h16M7 17h10M8 12h8M9 7h6M6 22l6-19 6 19"/></svg></button><button class="ant-icon-btn primary" title="Ver detalles" aria-label="Ver detalles" onclick="openAntennaDetails('${eq.id}')"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button><button class="ant-icon-btn add" title="Agregar detalle" aria-label="Agregar detalle" onclick="openAntennaDetails('${eq.id}', true)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button><button class="ant-icon-btn link" title="Nodos vinculados" aria-label="Nodos vinculados" onclick="openAntennaNodeLinks('${eq.id}')"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></svg></button><button class="ant-icon-btn edit" title="Editar antena" aria-label="Editar antena" onclick="editAntenna('${eq.id}')"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><button class="ant-icon-btn delete" title="${userHasRole('administrador','admin') ? 'Eliminar' : (deleteReq ? 'Solicitud enviada' : 'Solicitar baja')}" aria-label="Eliminar antena" onclick="deleteAntenna('${eq.id}')"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 10v6M14 10v6"/></svg></button></div></article>`;
+    const outOfRegion = typeof isPlausibleRegionalCoord === 'function' && !isPlausibleRegionalCoord(safeFloat(eq.lat), safeFloat(eq.lng));
+    const geoBadge = outOfRegion ? `<span class="badge critical" style="font-size:10px;padding:2px 7px;">Fuera de región</span>` : '';
+    return `<article class="entity-card antenna-compact-card ${st.key}"><div class="entity-title"><div><h3 style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">${antennaEscape(eq.name || 'Antena')}${balancerBadge}${geoBadge}</h3><div class="entity-sub">${antennaEscape(getZoneLabel(eq.region))}</div></div><span class="badge" style="background:${st.color}22;color:${st.color};border-color:${st.color}55">${st.label}</span></div><div class="meta-list antenna-compact-meta"><div class="meta-row"><span>Coordenadas</span><strong>${antennaEscape(`${Number(eq.lat).toFixed(6)}, ${Number(eq.lng).toFixed(6)}`)}</strong></div><div class="meta-row"><span>Detalles pendientes</span><strong>${details.length}</strong></div><div class="meta-row tower-summary-row" style="cursor:pointer;" onclick="openTowerMaterialModal('${eq.id}')" title="Clic para ver o registrar ${isBalancer ? 'inventario de torre y módems por puerto MikroTik' : 'material de torre'}"><span>${isBalancer ? 'Torre / MikroTik' : 'Torre'}</span><strong style="color:${(hasTowerData || isBalancer) ? '#0284c7' : '#94a3b8'};font-weight:600;font-size:12px;">${antennaEscape((hasTowerData || isBalancer) ? towerSummary : 'Sin registrar')}</strong></div></div><div class="antenna-icon-actions"><button class="ant-icon-btn tower" title="${isBalancer ? 'Inventario de torre y módems por puerto MikroTik' : 'Material e infraestructura de torre'}" aria-label="Material de torre" onclick="openTowerMaterialModal('${eq.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M4 22h16M7 17h10M8 12h8M9 7h6M6 22l6-19 6 19"/></svg></button><button class="ant-icon-btn primary" title="Ver detalles" aria-label="Ver detalles" onclick="openAntennaDetails('${eq.id}')"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button><button class="ant-icon-btn add" title="Agregar detalle" aria-label="Agregar detalle" onclick="openAntennaDetails('${eq.id}', true)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button><button class="ant-icon-btn link" title="Nodos vinculados" aria-label="Nodos vinculados" onclick="openAntennaNodeLinks('${eq.id}')"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></svg></button><button class="ant-icon-btn edit" title="Editar antena" aria-label="Editar antena" onclick="editAntenna('${eq.id}')"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><button class="ant-icon-btn delete" title="${userHasRole('administrador','admin') ? 'Eliminar' : (deleteReq ? 'Solicitud enviada' : 'Solicitar baja')}" aria-label="Eliminar antena" onclick="deleteAntenna('${eq.id}')"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 10v6M14 10v6"/></svg></button></div></article>`;
   }).join('')}</div>${renderAntennaPagination(total, rangeStart, rangeEnd, totalPages)}`;
   wrap.querySelectorAll('.ant-icon-btn.link').forEach(button => {
     button.title = 'Pueblos vinculados';
@@ -261,7 +324,10 @@ function resetAntennaDetailForm() {
   const target = document.getElementById('ant-detail-target');
   if (target) target.value = 'equipment';
   const category = document.getElementById('ant-detail-category');
-  if (category) category.value = '';
+  if (category) {
+    category.value = '';
+    if (typeof syncWirelessCategorySelector === 'function') syncWirelessCategorySelector(category, '');
+  }
   updateAntennaDetailRequirements();
   document.getElementById('ant-detail-type').value = 'torre';
   document.getElementById('ant-detail-priority').value = 'baja';
@@ -274,7 +340,14 @@ function renderAntennaDetailCategoryOptions(selected = '') {
   if (!select) return;
   const options = detailCategoriesForKind(antennaDetailKind);
   select.innerHTML = `<option value="">-- Selecciona una categoría --</option>${options.map(([id,label]) => `<option value="${antennaEscape(id)}">${antennaEscape(label)}</option>`).join('')}`;
-  select.value = options.some(([id]) => id === selected) ? selected : '';
+  if (typeof ensureWirelessCategoryHiddenOption === 'function') ensureWirelessCategoryHiddenOption(select);
+  select.value = (selected === 'antena_inalambrica_proposito' || options.some(([id]) => id === selected)) ? selected : '';
+  if (typeof syncWirelessCategorySelector === 'function') {
+    const modeVal = selected === 'antena_inalambrica_proposito'
+      ? 'antena_inalambrica_proposito'
+      : (selected === 'antena_inalambrica' ? undefined : '');
+    syncWirelessCategorySelector(select, modeVal, updateAntennaDetailRequirements);
+  }
   updateAntennaDetailRequirements();
 }
 
@@ -372,7 +445,7 @@ function setupAntennaDetailEscapeNavigation() {
 }
 
 function openAntennaDetails(id, focusAdd = false) {
-  if (!document.getElementById('ant-detail-phone')) document.getElementById('ant-detail-client')?.closest('.fi')?.insertAdjacentHTML('afterend', '<div class="fi"><label>Numero telefonico <span class="optional-label">Opcional</span></label><input id="ant-detail-phone" type="tel" placeholder="Numero de telefono (opcional)"></div>');
+  if (!document.getElementById('ant-detail-phone')) document.getElementById('ant-detail-client')?.closest('.fi')?.insertAdjacentHTML('afterend', '<div class="fi"><label>Número telefónico <span class="optional-label">Opcional</span></label><input id="ant-detail-phone" type="tel" placeholder="Número telefónico (opcional)"></div>');
   const antenna = (state.equipment || []).find(item => item.id === id && !item.deletedAt); if (!antenna) return;
   const detailField = document.getElementById('ant-detail-text')?.closest('.fi');
   if (detailField && !document.getElementById('ant-detail-category')) {
@@ -382,7 +455,7 @@ function openAntennaDetails(id, focusAdd = false) {
   currentDetailAntennaId = id;
   const st = getEntityPriorityStatus('equipment', id);
   const zone = document.getElementById('ant-detail-zone');
-  if (zone) zone.innerHTML = REGS.map(r => `<option value="${r.id}">${r.n}</option>`).join('');
+  if (zone) zone.innerHTML = REGS.map(r => `<option value="${antennaEscape(r.id)}">${antennaEscape(r.n)}</option>`).join('');
   const links = document.getElementById('ant-detail-links');
   const isBalancer = typeof isBalancerEquipment === 'function' ? isBalancerEquipment(antenna) : /^B-/i.test(String(antenna.name || '').trim());
   if (links) links.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><div>${antennaEscape(getEquipmentRelationLabel(id))}</div><button type="button" class="btn bsm bg2 ant-tower-mat-pill" onclick="openTowerMaterialModal('${id}')" style="display:inline-flex;align-items:center;gap:4px;">${isBalancer ? 'Inventario de torre y puertos MikroTik' : 'Material de torre'}</button></div>`;
@@ -421,6 +494,9 @@ function renderAntennaDetailTargetOptions(selectedValue = 'equipment') {
 }
 
 function updateAntennaDetailRequirements() {
+  if (typeof syncModemDetailPriorityConstraint === 'function') {
+    syncModemDetailPriorityConstraint('ant-detail-category', 'ant-detail-priority');
+  }
   const category = document.getElementById('ant-detail-category')?.value || '';
   const textarea = document.getElementById('ant-detail-text');
   const field = textarea?.closest('.fi');
@@ -432,12 +508,24 @@ function updateAntennaDetailRequirements() {
 }
 
 async function saveAntennaDetail() {
-  if (!document.getElementById('ant-detail-phone')) document.getElementById('ant-detail-client')?.closest('.fi')?.insertAdjacentHTML('afterend', '<div class="fi"><label>Numero telefonico <span class="optional-label">Opcional</span></label><input id="ant-detail-phone" type="tel" placeholder="Numero de telefono (opcional)"></div>');
+  if (!document.getElementById('ant-detail-phone')) document.getElementById('ant-detail-client')?.closest('.fi')?.insertAdjacentHTML('afterend', '<div class="fi"><label>Número telefónico <span class="optional-label">Opcional</span></label><input id="ant-detail-phone" type="tel" placeholder="Número telefónico (opcional)"></div>');
   const antenna = (state.equipment || []).find(item => item.id === currentDetailAntennaId && !item.deletedAt); if (!antenna) return;
   const text = document.getElementById('ant-detail-text').value.trim();
   const category = document.getElementById('ant-detail-category')?.value || '';
-  if (!category) { notify('Selecciona la categoria.', 'err'); return; }
-  if (category !== 'antena_desconectada' && !text) { notify('Escribe el detalle.', 'err'); return; }
+  if (!category) { notify('Selecciona la categoría.', 'err'); return; }
+  if (typeof validateWirelessCategorySelector === 'function' && !validateWirelessCategorySelector('ant-detail-category')) {
+    notify('Indica si la antena inalámbrica debe ser completa o es inalámbrica a propósito.', 'err');
+    return;
+  }
+  if (category !== 'antena_desconectada' && (!text || (typeof isPlaceholderDetailText === 'function' && isPlaceholderDetailText(text)))) {
+    notify('Describe el detalle real (no escribas solo "Detalle").', 'err');
+    return;
+  }
+  const selectedPriority = document.getElementById('ant-detail-priority')?.value || 'media';
+  if (String(category).toLowerCase() === 'detalle_modem_red' && !['media', 'alta', 'muy_alta'].includes(selectedPriority)) {
+    notify('Los detalles de módem deben tener prioridad Media, Alta o Muy alta.', 'err');
+    return;
+  }
   const detailLocation = parseOptionalLocation(document.getElementById('ant-detail-location')?.value);
   const targetValue = document.getElementById('ant-detail-target')?.value || 'equipment';
   const targetNodeId = targetValue.startsWith('node:') ? targetValue.slice(5) : '';
@@ -494,7 +582,10 @@ function editAntennaDetail(id, fromReadView = false) {
   if (phone) phone.value = d.clientPhone || d.phone || '';
   renderAntennaDetailCategoryOptions(d.category || 'otro');
   const category = document.getElementById('ant-detail-category');
-  if (category) category.value = d.category || 'otro';
+  if (category) {
+    category.value = d.category || 'otro';
+    if (typeof syncWirelessCategorySelector === 'function') syncWirelessCategorySelector(category, d.category || 'otro', updateAntennaDetailRequirements);
+  }
   updateAntennaDetailRequirements();
   document.getElementById('ant-detail-text').value = d.title || d.description || '';
   const loc = document.getElementById('ant-detail-location');
@@ -504,6 +595,7 @@ function editAntennaDetail(id, fromReadView = false) {
   document.getElementById('ant-detail-type').value = d.visitType || 'torre';
   if (d.nodeId) document.getElementById('ant-detail-type').value = 'comunidad';
   document.getElementById('ant-detail-priority').value = d.priority || 'media';
+  updateAntennaDetailRequirements();
   const btn = document.getElementById('ant-detail-save-btn');
   if (btn) btn.textContent = 'Actualizar detalle';
   document.getElementById('ant-detail-text')?.focus();
@@ -518,10 +610,10 @@ async function markAntennaDetailDone(id) {
         d.clientName = completion.clientName;
         d.clientPhone = completion.clientPhone;
         d.detailLocation = completion.detailLocation;
-        d.technicianReport = completion.technicianReport;
       }
+      if (completion.technicianReport) d.technicianReport = completion.technicianReport;
       d.status='completada';
-      d.completedAt=new Date().toISOString();
+      d.completedAt=completion.completedAt || new Date().toISOString();
       setUpdatedAudit(d, completion.withInformation ? 'completó detalle de antena con información' : 'marcó listo detalle de antena');
       const saved = await saveRecordWithAudit('workOrders',d,auditStart);
       if (!saved) return false;
@@ -622,11 +714,11 @@ function renderAntennaDetailList() {
     const nodeLabel = detailNode ? getNodeLabel(detailNode) : (d.nodeName || d.nodeCode || '');
     const locationHtml = loc.url
       ? `<a class="order-location-link" href="${antennaEscape(loc.url)}" target="_blank" rel="noopener">Abrir Maps</a><div class="order-location-muted">${antennaEscape(loc.label)}</div>`
-      : `<div class="order-location-muted ${loc.hasLocation ? '' : 'no-location'}">${antennaEscape(loc.label || 'Sin ubicacion')}</div>`;
+      : `<div class="order-location-muted ${loc.hasLocation ? '' : 'no-location'}">${antennaEscape(loc.label || 'Sin ubicación')}</div>`;
     return `<div class="detail-item ${done ? 'done' : ''}">
       <div class="detail-card-folio"><span>Número de orden</span><strong>${antennaEscape(getWorkOrderFolio(d))}</strong></div>
       ${d.clientName ? `<div class="detail-title detail-client-name">${antennaEscape(d.clientName)}</div>` : ''}
-      <div class="detail-title detail-category-name">Categoria: ${antennaEscape(detailCategoryLabel(d.category))}</div>
+      <div class="detail-title detail-category-name">Categoría: ${antennaEscape(detailCategoryLabel(d.category))}${(typeof isInformationalNonDetailCategory === 'function' ? isInformationalNonDetailCategory(d.category) : d.category === 'antena_inalambrica_proposito') ? ' <span class="badge plan-nonreal-badge" style="margin-left:6px;">No cuenta como detalle</span>' : ''}</div>
       <div class="detail-title detail-description">${antennaEscape(getWorkOrderRequestedText(d, detailCategoryLabel(d.category)))}</div>
       ${nodeLabel ? `<div class="entity-sub"><span class="badge success">Detalle de pueblo</span> ${antennaEscape(nodeLabel)}</div>` : ''}
       <div class="detail-meta"><span>${d.detailKind === 'network' ? 'Red' : 'Físico'}</span><span>${antennaEscape(pl(d.priority || 'media'))}</span><span>${antennaEscape(vl(d.visitType || 'torre'))}</span><span>${antennaEscape(detailStatus.label)}</span>${req ? `<span class="badge warning">${req.status === 'code_ready' ? 'Código listo' : 'Solicitud enviada'}</span>` : ''}</div>
@@ -729,7 +821,7 @@ function openAntennaQuickNodeModal(antennaId = currentDetailAntennaId) {
   if (!antenna) return;
   currentDetailAntennaId = antenna.id;
   ensureAntennaQuickNodeModal();
-  document.getElementById('ant-qnode-zone').innerHTML = REGS.map(r => `<option value="${r.id}">${r.n}</option>`).join('');
+  document.getElementById('ant-qnode-zone').innerHTML = REGS.map(r => `<option value="${antennaEscape(r.id)}">${antennaEscape(r.n)}</option>`).join('');
   document.getElementById('ant-qnode-zone').value = antenna.region || '';
   ['ant-qnode-code','ant-qnode-town','ant-qnode-notes','ant-qnode-location'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('ant-qnode-status').value = 'activo';

@@ -7,14 +7,14 @@ console.log('--- TEST: Plan Initial Loader on Desktop ---');
 const rootDir = path.resolve(__dirname, '..');
 const planificarHtml = fs.readFileSync(path.join(rootDir, 'public', 'planificar.html'), 'utf8');
 const planUiCss = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'css', 'plan-ui-v2.css'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'js', 'planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(rootDir, 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // 1. Verificar existencia del overlay inicial en el HTML
 console.log('1. Checking plan-initial-loader in planificar.html...');
 assert(planificarHtml.includes('id="plan-initial-loader"'), 'planificar.html must contain #plan-initial-loader');
 assert(planificarHtml.includes('class="plan-initial-loader"'), 'planificar.html must have .plan-initial-loader class');
 assert(planificarHtml.includes('WiFi<span>Mex</span>'), 'planificar.html must have brand header in loader');
-assert(planificarHtml.includes('Cargando plan general...'), 'planificar.html must have informative loading text');
+assert(/Cargando plan\s+general\.\.\./.test(planificarHtml), 'planificar.html must have informative loading text');
 console.log('✓ 1. Initial loader DOM structure present in planificar.html');
 
 // 2. Verificar CSS del loader: fondo sólido no transparente que cubra toda la pantalla

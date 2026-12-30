@@ -1,0 +1,15 @@
+{
+  "name": "wifimex-netops",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema operativo de red, rutas técnicas, instalaciones y control de inventario WiFiMex",
+  "scripts": {
+    "dev": "npx wrangler dev --local --persist-to .wrangler-prod-relational --ip 0.0.0.0",
+    "deploy": "npx wrangler deploy",
+    "check:syntax": "powershell -NoProfile -Command \"Get-ChildItem 'public\\assets\\js\\*.js','*.js' | ForEach-Object { node --check $_.FullName }\"",
+    "db:migrate:local": "node scripts/apply-local-migration.cjs",
+    "version:bump": "node scripts/bump-cache-version.cjs",
+    "test:core": "node scripts/test-v20261228-fixes.cjs && node scripts/test-cloudflare-free-optimization.cjs && node scripts/test-user-insertion-and-unique-constraint.cjs && node scripts/test-work-order-relation-recovery.cjs && node scripts/test-ddl-cleanup-and-migrations.cjs && node scripts/test-nonreal-categories-and-tech-offline.cjs",
+    "test:all": "node scripts/run-all-tests.cjs"
+  }
+}

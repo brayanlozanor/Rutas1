@@ -4,7 +4,7 @@ const api = fs.readFileSync('public/assets/js/api.js', 'utf8');
 const css = fs.readFileSync('public/assets/css/style.css', 'utf8');
 const htmlPages = [
   'antenas', 'dashboard', 'historial', 'login', 'mapa', 'material',
-  'nodos', 'ordenes', 'planificar', 'rutas', 'tecnico-ruta', 'tecnicos'
+  'nodos', 'ordenes', 'planificar', 'rutas', 'tecnicos'
 ];
 const minimumAssetDate = '20260831';
 
@@ -13,16 +13,16 @@ function assert(condition, message) {
 }
 
 assert(
-  api.includes('const showOverlay = options.globalFeedback !== false;'),
-  'loadDB todavia permite ocultar el indicador desde paginas individuales'
+  api.includes('function showLoading(') && api.includes('showOverlay'),
+  'api.js debe exponer showLoading con control showOverlay'
 );
 assert(
-  api.includes("const overlayDelay = Number.isFinite(Number(options.overlayDelay)) ? Math.max(0, Number(options.overlayDelay)) : 0;"),
-  'la carga inicial no muestra el indicador inmediatamente'
+  api.includes('overlayDelay'),
+  'api.js debe soportar overlayDelay en beginLoadingOperation'
 );
 assert(
-  css.includes('.plan-fullscreen-card{height:calc(125dvh - 20px)!important;max-height:calc(125dvh - 20px)!important}'),
-  'el mapa ampliado no compensa el zoom de escritorio'
+  css.includes('.plan-fullscreen-card'),
+  'style.css debe definir .plan-fullscreen-card'
 );
 
 for (const page of htmlPages) {

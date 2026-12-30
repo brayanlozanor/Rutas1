@@ -4,7 +4,7 @@ const userPageSize = 20;
 let userLoadSequence = 0;
 
 function userRemoteParams() {
-  return {windowed:'1',offset:(userCurrentPage-1)*userPageSize,limit:userPageSize,q:document.getElementById('user-search')?.value.trim()||'',role:document.getElementById('user-filter-role')?.value||'all'};
+  return {windowed:'1',offset:(userCurrentPage-1)*userPageSize,limit:userPageSize,q:document.getElementById('user-search')?.value.trim()||'',role:document.getElementById('user-filter-role')?.value||'all',status:document.getElementById('user-filter-status')?.value||'all',zone:document.getElementById('user-filter-zone')?.value||'all'};
 }
 const previousUserDataPartParams=window.netopsGetDataPartParams;
 window.netopsGetDataPartParams=part=>part==='people'?userRemoteParams():previousUserDataPartParams?.(part);
@@ -39,6 +39,10 @@ function initUsuariosPage() {
   initCommon();
   loadDB({ showOverlay: false, preferCache: true }).then(() => {
     fillUserZoneOptions();
+    const zoneFilterEl = document.getElementById('user-filter-zone');
+    if (zoneFilterEl && typeof REGS !== 'undefined') {
+      zoneFilterEl.innerHTML = '<option value="all">Todas las zonas</option>' + REGS.map(r => `<option value="${r.id}">${r.n}</option>`).join('');
+    }
     renderUsuarios();
   });
 }
@@ -228,19 +232,68 @@ async function deleteUser(id) {
 function userFilters() {
   return {
     query: normalizeName(document.getElementById('user-search')?.value || ''),
-    role: document.getElementById('user-filter-role')?.value || 'all'
+    role: document.getElementById('user-filter-role')?.value || 'all',
+    status: document.getElementById('user-filter-status')?.value || 'all',
+    zone: document.getElementById('user-filter-zone')?.value || 'all'
   };
+}
+
+function getFilteredUsersList() {
+  const { query, role, status, zone } = userFilters();
+  return (state.users || []).filter(user => !user.deletedAt && normalizeName(user.username)!=='abraham').filter(user => {
+    if (role !== 'all' && user.role !== role) return false;
+    const st = String(user.status || 'activo').toLowerCase();
+    if (status !== 'all' && st !== status) return false;
+    if (zone !== 'all' && !(Array.isArray(user.zones) && user.zones.includes(zone))) return false;
+    if (!query) return true;
+    return [user.name, user.username, user.phone, formatRoleLabel(user.role)].some(val => normalizeName(val).includes(query));
+  });
+}
+
+function exportUsersCsv() {
+  const list = getFilteredUsersList();
+  const rows = list.map(u => [u.name || '', '@' + String(u.username || '').replace(/^@+/, ''), formatRoleLabel(u.role), u.status || 'activo', u.phone || '', (u.zones || []).map(getZoneLabel).join(' | '), u.notes || '']);
+  downloadCsvFile(`wifimex-usuarios-${new Date().toISOString().slice(0, 10)}.csv`, ['Nombre', 'Usuario', 'Rol', 'Estatus', 'Teléfono', 'Zonas', 'Notas'], rows);
+}
+
+async function downloadFullBackupJson() {
+  if (!userHasRole('administrador', 'admin')) {
+    notify('Solo el administrador puede descargar respaldos completos.', 'err');
+    return;
+  }
+  const token = beginLoadingOperation?.('Generando respaldo', 'Exportando respaldo integral D1 en JSON.', 120);
+  try {
+    const apiBase = typeof API === 'string' ? API : '';
+    const res = await fetch(`${apiBase}/api/admin/export-backup`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache' }
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Error HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `wifimex-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    notify('Respaldo JSON descargado correctamente.');
+  } catch (err) {
+    notify(`No se pudo generar el respaldo: ${err?.message || err}`, 'err');
+  } finally {
+    if (token && typeof endLoadingOperation === 'function') endLoadingOperation(token);
+  }
 }
 
 function renderUsuarios() {
   const wrap = document.getElementById('usuarios-grid');
   const totalEl = document.getElementById('user-total');
-  const users = (state.users || []).filter(user => !user.deletedAt && normalizeName(user.username)!=='abraham').filter(user => {
-    const { query, role } = userFilters();
-    if (role !== 'all' && user.role !== role) return false;
-    if (!query) return true;
-    return [user.name, user.username, user.phone, formatRoleLabel(user.role)].some(val => normalizeName(val).includes(query));
-  });
+  const users = getFilteredUsersList();
   const meta=window.netopsPageMeta?.people||{};
   const filteredTotal=Number.isFinite(Number(meta.total))?Number(meta.total):users.length;
   if (totalEl) totalEl.textContent = Number.isFinite(Number(meta.stats?.total))?Number(meta.stats.total):(state.users || []).filter(user => !user.deletedAt&&normalizeName(user.username)!=='abraham').length;

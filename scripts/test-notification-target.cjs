@@ -3,7 +3,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
 (async () => {
-  const orders = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
+  const orders = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
   const loader = orders.slice(orders.indexOf('async function loadNotificationOrder('), orders.indexOf('async function openOrderTechnicianReport('));
   const calls = [];
   const messages = [];

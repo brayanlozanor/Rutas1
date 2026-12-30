@@ -4,27 +4,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
   <title>WiFiMex · Planificar</title>
-  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20260724">
-  <link rel="apple-touch-icon" href="assets/brand/wifimex-network-mark.svg?v=20260724">
+  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20261229-v69">
+  <link rel="apple-touch-icon" href="assets/brand/wifimex-network-mark.svg?v=20261229-v69">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link
-    href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Space+Mono:wght@400;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=20261104-fullscreen-plan-v3">
-  <link rel="stylesheet" href="assets/css/sidebar-compact.css?v=20261124-compact-v4">
-  <link rel="stylesheet" href="assets/css/plan-reference.css?v=20261124-sidebar-v3">
-  <link rel="stylesheet" href="assets/css/plan-detail-report.css?v=20260812-editor-font-v1">
-  <link rel="stylesheet" href="assets/css/detail-view-toggle.css?v=20260823-completion-options-v22">
-  <link rel="stylesheet" href="assets/css/plan-stop-cards.css?v=20260902-plan-status-v1">
-  <link rel="stylesheet" href="assets/css/plan-stop-detail-grid.css?v=20261111-no-overlap-v1">
-  <link rel="stylesheet" href="assets/css/plan-stop-card-exact.css?v=20261124-stop-buttons-v3">
-  <link rel="stylesheet" href="assets/css/technician-dashboard.css?v=20261125-mobile-loader-v5">
-  <link rel="stylesheet" href="assets/css/technician-view-modes.css?v=20261119-tech-day-map-restored-v1">
-  <link rel="stylesheet" href="assets/css/plan-ui-v2.css?v=20261125-plan-map-perf-v7">
-  <link rel="stylesheet" href="assets/css/tower-material-modal.css?v=20261116-chat-fluidity-v1">
-  <link rel="stylesheet" href="assets/css/material-dispatches.css?v=20261030-v2">
-  <link rel="stylesheet" href="assets/css/preset-routes.css?v=20261116-simple-assign-v2">
+  <link rel="stylesheet" href="assets/css/style.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/sidebar-compact.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/plan-reference.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/plan-detail-report.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/detail-view-toggle.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/plan-stop-cards.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/plan-stop-detail-grid.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/plan-stop-card-exact.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/technician-dashboard.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/technician-view-modes.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/plan-ui-v2.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/tower-material-modal.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/material-dispatches.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/preset-routes.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/plan-mobile-detail-cards.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/technician-polish.css?v=20261229-v69">
+  <link id="netops-theme-pro-css" rel="stylesheet" href="assets/css/theme-pro.css?v=20261229-v69">
   <script>
     (function () {
       try {
@@ -202,6 +207,7 @@
       animation: techIndeterminateSlide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
   </style>
+  <script>try{var _u=JSON.parse(localStorage.getItem('user')||'{}');var _r=(_u.role||'').toLowerCase();document.documentElement.classList.add('no-sidebar-transition');if(_r!=='tecnico'&&!document.documentElement.classList.contains('is-technician-env')&&window.innerWidth>=769){var _b=JSON.parse(localStorage.getItem('netops_boot_ui_prefs_v1')||'null');var _uid=String(_u.id||_u.username||'');if(_b&&_b.uid===_uid&&_b.vars){var _rt=document.documentElement;_rt.classList.add('netops-desktop-theme');if(_b.fontScale)_rt.dataset.fontScale=_b.fontScale;if(_b.accent&&_b.accent!=='#0b6ef3')_rt.dataset.hasCustomAccent='1';for(var _k in _b.vars)_rt.style.setProperty(_k,_b.vars[_k]);}}}catch(e){}</script>
 </head>
 
 <body class="planificar-page" onload="initPlanificarPage()">
@@ -273,21 +279,32 @@
 
   <!-- Encabezado móvil del técnico para visualización inmediata en celular -->
   <header class="tech-mobile-header" id="tech-mobile-header">
-    <button type="button" class="tech-header-logout" onclick="logout()" aria-label="Cerrar sesión"
-      title="Cerrar sesión">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M10 17l5-5-5-5"></path>
-        <path d="M15 12H3"></path>
-        <path d="M14 4h4a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-4"></path>
-      </svg>
-    </button>
-    <div class="tech-header-title">
-      <strong id="tech-header-user-name">Hola, técnico</strong>
-      <small id="tech-header-today-date"></small>
+    <div class="tech-header-brand">
+      <div class="tech-header-avatar" id="tech-header-avatar" aria-hidden="true">TC</div>
+      <div class="tech-header-title">
+        <strong id="tech-header-user-name">Hola, técnico</strong>
+        <small id="tech-header-today-date"></small>
+      </div>
     </div>
-    <div class="tech-header-spacer" style="width:40px;height:40px;" aria-hidden="true"></div>
+    <div class="tech-header-right">
+      <span class="tech-sync-pill is-online" id="tech-sync-pill" title="Estado de sincronización">
+        <span class="tech-sync-dot" aria-hidden="true"></span>
+        <span id="tech-sync-pill-text">En línea</span>
+      </span>
+      <button type="button" class="tech-header-refresh" onclick="typeof retryTechnicianPlanLoad === 'function' ? retryTechnicianPlanLoad() : renderPlan()" aria-label="Actualizar ruta" title="Actualizar ruta">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+      <button type="button" class="tech-header-logout" onclick="logout()" aria-label="Cerrar sesión"
+        title="Cerrar sesión">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 17l5-5-5-5"></path>
+          <path d="M15 12H3"></path>
+          <path d="M14 4h4a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-4"></path>
+        </svg>
+      </button>
+    </div>
   </header>
-  <script>if (localStorage.getItem('netops_menu_open_v3') === '0') document.body.classList.add('sidebar-collapsed')</script>
+  <script>if (!document.documentElement.classList.contains('is-technician-env') && (localStorage.getItem('netops_menu_open_v3') === '0' || window.innerWidth <= 980)) document.body.classList.add('sidebar-collapsed')</script>
   <div class="topbar app-sidebar">
     <a href="mapa.html" class="logo-link">
       <div class="logo">WiFi<span>Mex</span></div>
@@ -1048,6 +1065,8 @@
           <button class="btn bsm bgh route-toggle-list-btn" type="button" onclick="toggleRouteListFullscreen()"
             id="btn-toggle-route-list" title="Maximizar mapa"><span id="route-toggle-list-text">Maximizar
               mapa</span></button>
+          <button class="btn bsm bgh" type="button" onclick="printDesktopDayRoute()" title="Imprimir o guardar resumen de ruta en PDF"><svg class="ui-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Imprimir ruta</button>
+          <button class="btn bsm bgh" type="button" onclick="copyDesktopDayRouteWhatsApp()" title="Copiar resumen de la ruta para WhatsApp"><svg class="ui-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copiar WhatsApp</button>
           <button class="btn bsm bg2" onclick="exportWeeklyRouteExcel()">Exportar Excel</button>
           <button class="btn bsm bgh" onclick="closeWeeklyRouteModal()">Cerrar</button>
         </div>
@@ -1448,10 +1467,12 @@
 
   <div class="nt" id="nt"></div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="assets/js/api.js?v=20261125-towns-upper-v1"></script>
-  <script src="assets/js/common.js?v=20261125-mobile-loader-v7"></script>
-  <script src="assets/js/preset-routes.js?v=20261124-wifimex-v3"></script>
-  <script src="assets/js/planificar.js?v=20261125-clean-copy-v15"></script>
+  <script src="assets/js/api.js?v=20261229-v69"></script>
+  <script src="assets/js/common.js?v=20261229-v69"></script>
+  <script src="assets/js/preset-routes.js?v=20261229-v69"></script>
+  <script src="assets/js/planificar.js?v=20261229-v69"></script>
+<script src="assets/js/planificar-plans.js?v=20261229-v69"></script>
+<script src="assets/js/planificar-maps-modals.js?v=20261229-v69"></script>
 </body>
 
 </html>

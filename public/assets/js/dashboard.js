@@ -13,8 +13,8 @@ let dashboardGlobalStats={};
 let dashboardTooltipBound=false;
 const dashboardGlobal=typeof window!=='undefined'?window:globalThis;
 dashboardGlobal.dashboardSelectedDetailKind=dashboardSelectedDetailKind;
-const DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES=new Set(['instalacion','nueva_instalacion','instalacion_nueva','reubicacion_antena','reubicacion','resurtir_antena','surtir_antena','solicitud_respaldo','solicitud_de_respaldo']);
-function dashboardOperationsParams(){const selected=document.getElementById('dashboard-from')?.value||dashboardDateKey();const selectedDate=new Date(`${selected}T00:00:00`);const now=new Date();const previousMonth=new Date(now.getFullYear(),now.getMonth()-1,1);const from=new Date(Math.min(selectedDate.getTime(),previousMonth.getTime()));const toKey=document.getElementById('dashboard-to')?.value||dashboardDateKey();const toDate=new Date(`${toKey}T00:00:00`);toDate.setDate(toDate.getDate()+1);const tomorrow=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);return {scoped:'1',windowed:'1',limit:100,detailKind:dashboardSelectedDetailKind||'physical',from:from.toISOString(),to:new Date(Math.max(toDate.getTime(),tomorrow.getTime())).toISOString()};}
+const DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES=new Set(['instalacion','nueva_instalacion','instalacion_nueva','antena_inalambrica_proposito','reubicacion_antena','reubicacion','resurtir_antena','surtir_antena','solicitud_respaldo','solicitud_de_respaldo','otro']);
+function dashboardOperationsParams(){const selected=document.getElementById('dashboard-from')?.value||dashboardDateKey();const selectedDate=new Date(`${selected}T00:00:00`);const now=new Date();const previousMonth=new Date(now.getFullYear(),now.getMonth()-1,1);const from=new Date(Math.min(selectedDate.getTime(),previousMonth.getTime()));const toKey=document.getElementById('dashboard-to')?.value||dashboardDateKey();const toDate=new Date(`${toKey}T00:00:00`);toDate.setDate(toDate.getDate()+1);const tomorrow=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);const base={scoped:'1',windowed:'1',dashboardLite:'1',limit:500,detailKind:dashboardSelectedDetailKind||'physical'};if(dashboardSelectedDetailKind!=='residential'){base.from=from.toISOString();base.to=new Date(Math.max(toDate.getTime(),tomorrow.getTime())).toISOString();}return base;}
 const previousDashboardDataPartParams=dashboardGlobal.netopsGetDataPartParams;
 dashboardGlobal.netopsGetDataPartParams=part=>part==='operations'?dashboardOperationsParams():part==='people'?{scoped:'1'}:previousDashboardDataPartParams?.(part);
 async function loadDashboardData(shouldRender = true, initialPage = null) {
@@ -25,27 +25,46 @@ async function loadDashboardData(shouldRender = true, initialPage = null) {
   const sequence = ++dashboardLoadSequence;
   try {
     const params = dashboardOperationsParams();
-    const data = initialPage || await fetchDataPage('operations', {...params,offset:0,limit:100});
+    const data = initialPage || await fetchDataPage('operations', {...params,offset:0,limit:500});
     const rows = Array.isArray(data.workOrders) ? [...data.workOrders] : [];
     const total = Number(data.total) || rows.length;
     const offsets = [];
-    for (let offset = 100; offset < total; offset += 100) offsets.push(offset);
+    for (let offset = 500; offset < total; offset += 500) offsets.push(offset);
     let next = 0;
     const pages = new Array(offsets.length);
-    await Promise.all(Array.from({length:Math.min(3,offsets.length)}, async () => {
+    await Promise.all(Array.from({length:Math.min(4,offsets.length)}, async () => {
       while (next < offsets.length && sequence === dashboardLoadSequence) {
         const index = next++;
-        pages[index] = await fetchDataPage('operations', {...params,offset:offsets[index],limit:100});
+        pages[index] = await fetchDataPage('operations', {...params,offset:offsets[index],limit:500});
       }
     }));
     if (sequence !== dashboardLoadSequence) return;
     for (const page of pages) rows.push(...(page?.workOrders || []));
     dashboardGlobalStats = {...(data.stats || {})};
     state.workOrders = [...new Map(rows.map(row => [row.id,row])).values()];
+    try {
+      localStorage.setItem('netops_dashboard_cache_v1_' + (dashboardSelectedDetailKind || 'physical'), JSON.stringify({
+        stats: dashboardGlobalStats,
+        workOrders: state.workOrders
+      }));
+    } catch (_) {}
     if (shouldRender) renderAdminDashboard();
   } catch (error) {
+    let restored = false;
+    try {
+      const raw = localStorage.getItem('netops_dashboard_cache_v1_' + (dashboardSelectedDetailKind || 'physical'));
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && Array.isArray(cached.workOrders)) {
+          dashboardGlobalStats = {...(cached.stats || {})};
+          state.workOrders = cached.workOrders;
+          restored = true;
+          if (shouldRender) renderAdminDashboard();
+        }
+      }
+    } catch (_) {}
     if (sequence === dashboardLoadSequence && typeof notify === 'function') {
-      notify(typeof describeSyncError === 'function' ? describeSyncError(error) : String(error), 'err');
+      notify(restored ? 'Sin conexión. Mostrando último resumen guardado.' : (typeof describeSyncError === 'function' ? describeSyncError(error) : String(error)), restored ? 'warn' : 'err');
     }
   }
 }
@@ -73,6 +92,11 @@ function dashboardCompletionTime(detail) {
   }
   if (detail?.updatedAt && (detail?.status === 'completada' || detail?.status === 'resuelto_soporte')) {
     const t = dashboardTime(detail.updatedAt);
+    if (Number.isFinite(t)) return t;
+  }
+  const instDate = detail?.technicianReport?.residentialInstallation?.installationDate;
+  if (instDate && detail?.status === 'completada') {
+    const t = dashboardTime(`${instDate}T12:00:00`);
     if (Number.isFinite(t)) return t;
   }
   return NaN;
@@ -288,8 +312,11 @@ function dashboardMatchesDetailKind(detail) {
   if (dashboardSelectedDetailKind === 'network') {
     return kind === 'network';
   }
+  if (dashboardSelectedDetailKind === 'residential') {
+    return kind === 'residential';
+  }
   const category = String(typeof getOrderCategory === 'function' ? getOrderCategory(detail) : (detail?.category || '')).trim().toLowerCase();
-  return kind !== 'network' && !DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES.has(category);
+  return kind !== 'network' && kind !== 'residential' && !DASHBOARD_PHYSICAL_EXCLUDED_CATEGORIES.has(category);
 }
 
 function dashboardIsPhysical(detail) {
@@ -448,10 +475,10 @@ function renderDashboardDailyChart(details,bounds) {
   const isNetwork = dashboardSelectedDetailKind === 'network';
   const accentColor = isNetwork ? '#7c3aed' : '#0874f9';
   const max = Math.max(1, ...solvedCounts, ...createdCounts);
-  const stepWidth = days.length > 14 ? 46 : 74;
-  const width = Math.max(540, 74 + (Math.max(1, days.length - 1) * stepWidth));
-  const height = 248;
-  const left = 36; const right = 20; const top = 26; const bottom = 38;
+  const stepWidth = days.length > 14 ? 48 : 82;
+  const width = Math.max(620, 82 + (Math.max(1, days.length - 1) * stepWidth));
+  const height = 228;
+  const left = 36; const right = 24; const top = 26; const bottom = 38;
   const chartWidth = width - left - right;
   const chartHeight = height - top - bottom;
   const pointX = index => days.length === 1 ? left + (chartWidth / 2) : left + (index / (days.length - 1)) * chartWidth;
@@ -463,9 +490,11 @@ function renderDashboardDailyChart(details,bounds) {
   const lastX = pointX(days.length - 1).toFixed(1);
   const areaPoints = `${firstX},${top+chartHeight} ${solvedPoints} ${lastX},${top+chartHeight}`;
 
-  const grid = [0, 0.25, 0.5, 0.75, 1].map(ratio => {
+  const tickCount = Math.min(4, max);
+  const tickValues = [...new Set(Array.from({ length: tickCount + 1 }, (_, i) => Math.round((max * i) / tickCount)))];
+  const grid = tickValues.map(value => {
+    const ratio = max ? (value / max) : 0;
     const y = top + chartHeight - (ratio * chartHeight);
-    const value = Math.round(max * ratio);
     return `<line x1="${left}" y1="${y.toFixed(1)}" x2="${width-right}" y2="${y.toFixed(1)}" class="dashboard-line-grid"/><text x="${left-9}" y="${(y+3.5).toFixed(1)}" class="dashboard-line-axis" text-anchor="end">${value}</text>`;
   }).join('');
 
@@ -488,7 +517,7 @@ function renderDashboardDailyChart(details,bounds) {
       `</g>`;
   }).join('');
 
-  box.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Tendencia de solucionados y creados por día">` +
+  box.innerHTML = `<svg class="dashboard-line-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Tendencia de solucionados y creados por día">` +
     `<defs><linearGradient id="dashboard-line-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${accentColor}" stop-opacity=".22"/><stop offset="1" stop-color="${accentColor}" stop-opacity="0"/></linearGradient></defs>` +
     `${grid}<polygon points="${areaPoints}" class="dashboard-line-area"/>` +
     `<polyline points="${createdPoints}" class="dashboard-line-created"/>` +
@@ -678,9 +707,11 @@ function renderDashboardWeeklyChart(details) {
   const barW = Math.min(28, groupW * 0.27);
   const gap = 8;
 
-  const grid = [0, 0.25, 0.5, 0.75, 1].map(ratio => {
+  const tickCount = Math.min(4, max);
+  const tickValues = [...new Set(Array.from({ length: tickCount + 1 }, (_, i) => Math.round((max * i) / tickCount)))];
+  const grid = tickValues.map(val => {
+    const ratio = max ? (val / max) : 0;
     const y = top + chartH - (ratio * chartH);
-    const val = Math.round(max * ratio);
     return `<line x1="${left}" y1="${y.toFixed(1)}" x2="${width - right}" y2="${y.toFixed(1)}" class="dashboard-line-grid"/><text x="${left - 8}" y="${(y + 3.5).toFixed(1)}" class="dashboard-line-axis" text-anchor="end">${val}</text>`;
   }).join('');
 
@@ -863,31 +894,37 @@ function renderDashboardTrend(id,current,previous,label) {
 
 function updateDashboardKindModeUI(kind) {
   const isNetwork = kind === 'network';
+  const isResidential = kind === 'residential';
   const modePill = document.getElementById('dashboard-mode-pill');
   const modeText = document.getElementById('dashboard-mode-text');
   if (modePill) {
     modePill.classList?.toggle?.('is-network', isNetwork);
-    modePill.classList?.toggle?.('is-physical', !isNetwork);
+    modePill.classList?.toggle?.('is-residential', isResidential);
+    modePill.classList?.toggle?.('is-physical', !isNetwork && !isResidential);
     modePill.setAttribute?.('data-mode', kind);
   }
   if (modeText) {
-    modeText.textContent = isNetwork ? 'Detalles de Red' : 'Detalles Físicos';
+    modeText.textContent = isNetwork ? 'Detalles de Red' : (isResidential ? 'Residenciales' : 'Detalles Físicos');
   }
   if (typeof document !== 'undefined') {
     if (typeof document.querySelector === 'function') {
       document.querySelector('.dashboard-shell')?.classList?.toggle?.('is-network-mode', isNetwork);
+      document.querySelector('.dashboard-shell')?.classList?.toggle?.('is-residential-mode', isResidential);
     }
     document.body?.classList?.toggle?.('dashboard-network-mode', isNetwork);
+    document.body?.classList?.toggle?.('dashboard-residential-mode', isResidential);
   }
 }
 
 function setDashboardDetailKind(kind, force = false) {
-  if (kind !== 'network' && kind !== 'physical') kind = 'physical';
+  if (!['network', 'physical', 'residential'].includes(kind)) kind = 'physical';
   if (dashboardSelectedDetailKind === kind && !force) {
     document.getElementById('dashboard-tab-physical')?.classList?.toggle?.('is-active', kind === 'physical');
     document.getElementById('dashboard-tab-network')?.classList?.toggle?.('is-active', kind === 'network');
+    document.getElementById('dashboard-tab-residential')?.classList?.toggle?.('is-active', kind === 'residential');
     document.getElementById('dashboard-tab-physical')?.setAttribute?.('aria-selected', String(kind === 'physical'));
     document.getElementById('dashboard-tab-network')?.setAttribute?.('aria-selected', String(kind === 'network'));
+    document.getElementById('dashboard-tab-residential')?.setAttribute?.('aria-selected', String(kind === 'residential'));
     updateDashboardKindModeUI(kind);
     return;
   }
@@ -896,8 +933,10 @@ function setDashboardDetailKind(kind, force = false) {
 
   document.getElementById('dashboard-tab-physical')?.classList?.toggle?.('is-active', kind === 'physical');
   document.getElementById('dashboard-tab-network')?.classList?.toggle?.('is-active', kind === 'network');
+  document.getElementById('dashboard-tab-residential')?.classList?.toggle?.('is-active', kind === 'residential');
   document.getElementById('dashboard-tab-physical')?.setAttribute?.('aria-selected', String(kind === 'physical'));
   document.getElementById('dashboard-tab-network')?.setAttribute?.('aria-selected', String(kind === 'network'));
+  document.getElementById('dashboard-tab-residential')?.setAttribute?.('aria-selected', String(kind === 'residential'));
   updateDashboardKindModeUI(kind);
 
   try {
@@ -907,16 +946,207 @@ function setDashboardDetailKind(kind, force = false) {
   } catch (_) {}
 
   const isNetwork = kind === 'network';
+  const isResidential = kind === 'residential';
   setDashboardValue('dashboard-heading-desc', isNetwork
     ? 'Resumen ejecutivo · Oficina y NOC'
-    : 'Resumen ejecutivo · Campo y soporte');
-  setDashboardValue('dashboard-total-label', isNetwork ? 'Detalles de red totales' : 'Detalles físicos totales');
-  setDashboardValue('dashboard-pending-label', isNetwork ? 'Pendientes de red actuales' : 'Pendientes físicos actuales');
+    : (isResidential ? 'Resumen ejecutivo · Instalaciones y detalles residenciales' : 'Resumen ejecutivo · Campo y soporte'));
+  setDashboardValue('dashboard-total-label', isNetwork ? 'Detalles de red totales' : (isResidential ? 'Residenciales totales' : 'Detalles físicos totales'));
+  setDashboardValue('dashboard-pending-label', isNetwork ? 'Pendientes de red actuales' : (isResidential ? 'Instalaciones y detalles pendientes' : 'Pendientes físicos actuales'));
   setDashboardValue('dashboard-tech-label', isNetwork ? 'Personal de oficina' : 'Técnico u oficina');
-  setDashboardValue('dashboard-distribution-title', isNetwork ? 'Distribución de oficina (Red)' : 'Distribución de soluciones');
+  setDashboardValue('dashboard-distribution-title', isNetwork ? 'Distribución de oficina (Red)' : (isResidential ? 'Distribución residencial' : 'Distribución de soluciones'));
 
   populateDashboardFilters();
   void loadDashboardData();
+}
+
+function exportDashboardToCsv() {
+  const details = (state.workOrders || []).filter(dashboardMatchesDetailKind).filter(dashboardMatchesDimensions);
+  const rows = details.map(item => [
+    item.folio || item.id || '',
+    dashboardSelectedDetailKind,
+    item.clientName || '',
+    item.town || item.nodeName || '',
+    dashboardDetailZone(item) || '',
+    item.status || 'pendiente',
+    item.priority || 'media',
+    dashboardCompletionActor(item)?.name || '',
+    item.createdAt ? new Date(item.createdAt).toLocaleString('es-MX') : '',
+    Number.isFinite(dashboardCompletionTime(item)) ? new Date(dashboardCompletionTime(item)).toLocaleString('es-MX') : ''
+  ]);
+  downloadCsvFile(`wifimex-dashboard-${dashboardSelectedDetailKind || 'physical'}-${dashboardDateKey()}.csv`, ['Folio', 'Tipo', 'Cliente', 'Pueblo / Sitio', 'Zona', 'Estado', 'Prioridad', 'Responsable', 'Creación', 'Solución'], rows);
+}
+
+function isDashboardResidentialInstalled(detail) {
+  if (!detail || detail.deletedAt) return false;
+  const kind = String(detail.detailKind || '').trim().toLowerCase();
+  const cat = String(detail.category || '').trim().toLowerCase();
+  const st = String(detail.status || '').trim().toLowerCase();
+  return (kind === 'residential' || cat === 'instalacion_residencial')
+    && (cat === 'instalacion_residencial' || Boolean(detail.technicianReport?.residentialInstallation))
+    && ['completada', 'done'].includes(st);
+}
+
+function getDashboardResidentialInfo(detail) {
+  const res = detail?.technicianReport?.residentialInstallation || {};
+  const folio = res.number || detail?.folio || '';
+  const customer = res.customerName || detail?.clientName || 'Cliente sin nombre';
+  const phone = res.phone || detail?.clientPhone || detail?.phone || '';
+  const town = res.town || detail?.town || detail?.nodeName || '';
+  const zone = res.zone || dashboardDetailZone(detail) || '';
+  const ip = res.ip || '';
+  const serial = String(res.serialNumber || '').trim().toUpperCase();
+  const serviceType = String(res.serviceType || '').trim().toUpperCase();
+  const cutoff = String(res.cutoff || res.paymentPeriod || '').trim().toUpperCase();
+  const equipmentCount = res.equipmentCount !== undefined && res.equipmentCount !== null ? String(res.equipmentCount) : '';
+  const costRaw = res.installationCost !== undefined && res.installationCost !== null ? String(res.installationCost).trim() : '';
+  const costNumeric = Number(costRaw.replace(/[$,\s]/g, ''));
+  const costCategory = costNumeric === 1500 ? '1500' : (costNumeric === 2500 ? '2500' : 'na');
+  const installationDate = res.installationDate || (detail?.completedAt ? String(detail.completedAt).slice(0, 10) : '') || (detail?.createdAt ? String(detail.createdAt).slice(0, 10) : '');
+  const technician = res.technician || detail?.technicianReport?.completedByName || dashboardCompletionActor(detail)?.name || '';
+  return { folio, customer, phone, town, zone, ip, serial, serviceType, cutoff, equipmentCount, costRaw, costNumeric, costCategory, installationDate, technician };
+}
+
+function getFilteredResidentialInstalledOrders(activeDetails = null, bounds = null) {
+  const source = Array.isArray(activeDetails)
+    ? activeDetails
+    : (state.workOrders || []).filter(dashboardMatchesDetailKind);
+  const installed = source.filter(item => isDashboardResidentialInstalled(item) && dashboardMatchesDimensions(item));
+  const query = typeof normalizeName === 'function'
+    ? normalizeName(document.getElementById('dash-res-search')?.value || '')
+    : String(document.getElementById('dash-res-search')?.value || '').trim().toLowerCase();
+  const costFilter = document.getElementById('dash-res-cost')?.value || 'all';
+  const cutoffFilter = document.getElementById('dash-res-cutoff')?.value || 'all';
+  const serviceFilter = document.getElementById('dash-res-service')?.value || 'all';
+  const scopeFilter = document.getElementById('dash-res-scope')?.value || 'all';
+  const activeBounds = bounds || dashboardBounds();
+
+  return installed.filter(item => {
+    const info = getDashboardResidentialInfo(item);
+    if (scopeFilter === 'period' && activeBounds) {
+      const ft = dashboardCompletionTime(item);
+      if (!Number.isFinite(ft) || ft < activeBounds.from || ft > activeBounds.to) return false;
+    }
+    if (costFilter !== 'all' && info.costCategory !== costFilter) return false;
+    if (cutoffFilter !== 'all') {
+      if (cutoffFilter === 'N/A') {
+        if (info.cutoff && info.cutoff !== 'N/A') return false;
+      } else if (info.cutoff !== cutoffFilter) {
+        return false;
+      }
+    }
+    if (serviceFilter !== 'all' && info.serviceType !== serviceFilter) return false;
+    if (query) {
+      const haystack = [info.folio, info.customer, info.phone, info.town, info.zone, info.ip, info.serial, info.technician, item.id]
+        .join(' ');
+      const normHay = typeof normalizeName === 'function' ? normalizeName(haystack) : haystack.toLowerCase();
+      if (!normHay.includes(query)) return false;
+    }
+    return true;
+  }).sort((a, b) => (dashboardCompletionTime(b) || 0) - (dashboardCompletionTime(a) || 0));
+}
+
+function resetResidentialDashboardFilters() {
+  const searchEl = document.getElementById('dash-res-search');
+  if (searchEl) searchEl.value = '';
+  const costEl = document.getElementById('dash-res-cost');
+  if (costEl) costEl.value = 'all';
+  const cutoffEl = document.getElementById('dash-res-cutoff');
+  if (cutoffEl) cutoffEl.value = 'all';
+  const serviceEl = document.getElementById('dash-res-service');
+  if (serviceEl) serviceEl.value = 'all';
+  const scopeEl = document.getElementById('dash-res-scope');
+  if (scopeEl) scopeEl.value = 'all';
+  renderAdminDashboard();
+}
+
+function exportResidentialInstalledCsv() {
+  const rowsList = getFilteredResidentialInstalledOrders();
+  const rows = rowsList.map(item => {
+    const info = getDashboardResidentialInfo(item);
+    return [
+      info.folio || item.id,
+      info.customer,
+      info.phone,
+      info.town,
+      typeof getZoneLabel === 'function' ? (getZoneLabel(info.zone) || info.zone) : info.zone,
+      info.installationDate,
+      info.cutoff || 'N/A',
+      info.serviceType || '',
+      info.equipmentCount || '',
+      info.costRaw || '',
+      info.ip || '',
+      info.serial || '',
+      info.technician || ''
+    ];
+  });
+  downloadCsvFile(
+    `wifimex-residenciales-instalados-${dashboardDateKey()}.csv`,
+    ['Folio', 'Cliente', 'Teléfono', 'Pueblo', 'Zona', 'Fecha Instalación', 'Corte', 'Tipo Servicio', 'Equipos', 'Costo', 'IP', 'Número de Serie', 'Técnico'],
+    rows
+  );
+}
+
+function renderDashboardResidentialInstalledPanel(activeDetails = null, bounds = null) {
+  const panel = document.getElementById('dashboard-residential-installed-panel');
+  if (!panel) return;
+  const isRes = dashboardSelectedDetailKind === 'residential';
+  panel.hidden = !isRes;
+  if (!isRes) return;
+
+  const filtered = getFilteredResidentialInstalledOrders(activeDetails, bounds);
+  setDashboardValue('dash-res-count', String(filtered.length));
+
+  let c1500 = 0, c2500 = 0, cOther = 0, totalAmount = 0;
+  filtered.forEach(item => {
+    const info = getDashboardResidentialInfo(item);
+    if (info.costCategory === '1500') c1500 += 1;
+    else if (info.costCategory === '2500') c2500 += 1;
+    else cOther += 1;
+    if (Number.isFinite(info.costNumeric) && info.costNumeric > 0) totalAmount += info.costNumeric;
+  });
+
+  const pillsEl = document.getElementById('dash-res-summary-pills');
+  if (pillsEl) {
+    pillsEl.innerHTML = [
+      `<span class="dash-res-pill"><strong>${filtered.length}</strong> Instalados visibles</span>`,
+      `<span class="dash-res-pill is-1500"><strong>${c1500}</strong> $1,500 Préstamo</span>`,
+      `<span class="dash-res-pill is-2500"><strong>${c2500}</strong> $2,500 Propiedad</span>`,
+      `<span class="dash-res-pill"><strong>${cOther}</strong> Otro / N/A</span>`,
+      `<span class="dash-res-pill is-amount"><strong>$${totalAmount.toLocaleString('es-MX')}</strong> Monto filtrado</span>`
+    ].join('');
+  }
+
+  const tableEl = document.getElementById('dash-res-table');
+  if (!tableEl) return;
+  if (!filtered.length) {
+    tableEl.innerHTML = '<div class="analytics-empty" style="min-height:130px;">Sin instalaciones completadas para los filtros seleccionados.</div>';
+    return;
+  }
+
+  const zoneLabel = z => (typeof getZoneLabel === 'function' ? (getZoneLabel(z) || z) : z);
+  const rowsHtml = filtered.slice(0, 150).map(item => {
+    const info = getDashboardResidentialInfo(item);
+    const costLabel = info.costRaw
+      ? (/^n\/?a$/i.test(info.costRaw) ? 'N/A' : (Number.isFinite(info.costNumeric) ? `$${info.costNumeric.toLocaleString('es-MX')}` : info.costRaw))
+      : '—';
+    const orderUrl = `ordenes.html?detailKind=residential&orderId=${encodeURIComponent(item.id)}`;
+    return `<tr>
+      <td><span class="dash-res-folio-pill">${dashboardEscape(info.folio || item.id)}</span></td>
+      <td><strong>${dashboardEscape(info.customer)}</strong>${info.phone ? `<div class="dash-res-sub">${dashboardEscape(info.phone)}</div>` : ''}</td>
+      <td>${dashboardEscape(info.town || '—')}${info.zone ? `<div class="dash-res-sub">${dashboardEscape(zoneLabel(info.zone))}</div>` : ''}</td>
+      <td>${dashboardEscape(info.installationDate || '—')}</td>
+      <td>${dashboardEscape(info.cutoff || '—')}${info.serviceType ? `<div class="dash-res-sub">${dashboardEscape(info.serviceType)}</div>` : ''}</td>
+      <td><strong>${dashboardEscape(costLabel)}</strong>${info.equipmentCount ? `<div class="dash-res-sub">${dashboardEscape(info.equipmentCount)} eq.</div>` : ''}</td>
+      <td><div class="mono" style="font-size:11.5px;">${dashboardEscape(info.ip || 'Sin IP')}</div>${info.serial ? `<div class="dash-res-sub mono">SN: ${dashboardEscape(info.serial)}</div>` : ''}</td>
+      <td>${dashboardEscape(info.technician || '—')}</td>
+      <td><a class="btn bo2" style="padding:5px 10px;font-size:11.5px;min-height:28px;text-decoration:none;" href="${orderUrl}">Ver detalle</a></td>
+    </tr>`;
+  }).join('');
+
+  tableEl.innerHTML = `<table class="dash-res-table">
+    <thead><tr><th>Folio</th><th>Cliente</th><th>Sitio</th><th>Fecha</th><th>Corte / Tipo</th><th>Costo / Eq.</th><th>IP / Serie</th><th>Técnico</th><th>Registro</th></tr></thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>${filtered.length > 150 ? `<div class="dash-res-limit-note">Mostrando 150 de ${filtered.length} instalados. Usa búsqueda o Exportar CSV para revisar todos.</div>` : ''}`;
 }
 
 function renderAdminDashboard() {
@@ -953,19 +1183,21 @@ function renderAdminDashboard() {
   setDashboardValue('dashboard-updated-at',new Date().toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}));
 
   const isNetwork = dashboardSelectedDetailKind === 'network';
+  const isResidential = dashboardSelectedDetailKind === 'residential';
   setDashboardValue('dashboard-heading-desc', isNetwork
     ? 'Resumen ejecutivo · Oficina y NOC'
-    : 'Resumen ejecutivo · Campo y soporte');
-  setDashboardValue('dashboard-total-label', isNetwork ? 'Detalles de red totales' : 'Detalles físicos totales');
-  setDashboardValue('dashboard-pending-label', isNetwork ? 'Pendientes de red actuales' : 'Pendientes físicos actuales');
+    : (isResidential ? 'Resumen ejecutivo · Instalaciones y detalles residenciales' : 'Resumen ejecutivo · Campo y soporte'));
+  setDashboardValue('dashboard-total-label', isNetwork ? 'Detalles de red totales' : (isResidential ? 'Residenciales totales' : 'Detalles físicos totales'));
+  setDashboardValue('dashboard-pending-label', isNetwork ? 'Pendientes de red actuales' : (isResidential ? 'Instalaciones y detalles pendientes' : 'Pendientes físicos actuales'));
   setDashboardValue('dashboard-tech-label', isNetwork ? 'Personal de oficina' : 'Técnico u oficina');
-  setDashboardValue('dashboard-distribution-title', isNetwork ? 'Distribución de oficina (Red)' : 'Distribución de soluciones');
+  setDashboardValue('dashboard-distribution-title', isNetwork ? 'Distribución de oficina (Red)' : (isResidential ? 'Distribución residencial' : 'Distribución de soluciones'));
 
   renderDashboardDailyChart(details,bounds);
   renderDashboardCompliance(periodSolved.length,periodGoal,rate);
   renderDashboardTechTable(details,bounds);
   renderDashboardWeeklyChart(details);
   renderDashboardStatusAndZonesChart(details,bounds);
+  renderDashboardResidentialInstalledPanel(activeDetails,bounds);
 }
 
 function isTechnicianDashboardView() {
@@ -1177,11 +1409,13 @@ async function initAdminDashboard() {
   if (typeof URLSearchParams !== 'undefined' && typeof window !== 'undefined' && window.location?.search) {
     urlKind = new URLSearchParams(window.location.search).get('detailKind');
   }
-  if(urlKind==='network'||urlKind==='physical'){dashboardSelectedDetailKind=urlKind;}
+  if(urlKind==='network'||urlKind==='physical'||urlKind==='residential'){dashboardSelectedDetailKind=urlKind;}
   document.getElementById('dashboard-tab-physical')?.classList?.toggle?.('is-active',dashboardSelectedDetailKind==='physical');
   document.getElementById('dashboard-tab-network')?.classList?.toggle?.('is-active',dashboardSelectedDetailKind==='network');
+  document.getElementById('dashboard-tab-residential')?.classList?.toggle?.('is-active',dashboardSelectedDetailKind==='residential');
   document.getElementById('dashboard-tab-physical')?.setAttribute?.('aria-selected',String(dashboardSelectedDetailKind==='physical'));
   document.getElementById('dashboard-tab-network')?.setAttribute?.('aria-selected',String(dashboardSelectedDetailKind==='network'));
+  document.getElementById('dashboard-tab-residential')?.setAttribute?.('aria-selected',String(dashboardSelectedDetailKind==='residential'));
   updateDashboardKindModeUI(dashboardSelectedDetailKind);
 
   const today=new Date(); const weekStart=dashboardWeekStart(today);
@@ -1207,3 +1441,6 @@ dashboardGlobal.renderTechnicianDashboard = renderTechnicianDashboard;
 dashboardGlobal.setTechDashboardPeriod = setTechDashboardPeriod;
 dashboardGlobal.renderDashboardWeeklyChart = renderDashboardWeeklyChart;
 dashboardGlobal.renderDashboardStatusAndZonesChart = renderDashboardStatusAndZonesChart;
+dashboardGlobal.renderDashboardResidentialInstalledPanel = renderDashboardResidentialInstalledPanel;
+dashboardGlobal.exportResidentialInstalledCsv = exportResidentialInstalledCsv;
+dashboardGlobal.resetResidentialDashboardFilters = resetResidentialDashboardFilters;

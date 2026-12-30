@@ -4,7 +4,7 @@ const assert = require('assert');
 
 const html = fs.readFileSync('public/planificar.html', 'utf8');
 const apiJs = fs.readFileSync('public/assets/js/api.js', 'utf8');
-const planJs = fs.readFileSync('public/assets/js/planificar.js', 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(('public/assets/js/planificar.js').replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 function extractFn(src, name) {
   const asyncIdx = src.indexOf(`async function ${name}(`);

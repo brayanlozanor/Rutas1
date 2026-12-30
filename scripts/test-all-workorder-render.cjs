@@ -116,7 +116,7 @@ const apiJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/api.js')
 eval(apiJs);
 const commonJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/common.js'), 'utf8');
 eval(commonJs);
-const ordenesJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 eval(ordenesJs);
 
 console.log('Testing renderWOs with various test cases...');
@@ -178,3 +178,4 @@ try {
 }
 
 console.log('All tests completed.');
+process.exit(0);

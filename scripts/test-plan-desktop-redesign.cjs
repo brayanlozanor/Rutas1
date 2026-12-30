@@ -11,7 +11,7 @@ const planCssRefPath = path.join(__dirname, '..', 'public', 'assets', 'css', 'pl
 const planCssUiPath = path.join(__dirname, '..', 'public', 'assets', 'css', 'plan-ui-v2.css');
 
 const htmlContent = fs.readFileSync(planHtmlPath, 'utf8');
-const jsContent = fs.readFileSync(planJsPath, 'utf8');
+const jsContent = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(planJsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const cssRefContent = fs.readFileSync(planCssRefPath, 'utf8');
 const cssUiContent = fs.readFileSync(planCssUiPath, 'utf8');
 

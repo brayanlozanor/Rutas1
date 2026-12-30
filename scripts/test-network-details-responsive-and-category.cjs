@@ -5,7 +5,7 @@ const path = require('path');
 console.log('--- TEST: Network Details Responsive UI & "Sin servicio de internet" Category ---');
 
 const baseDir = path.resolve(__dirname, '..');
-const ordenesJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const commonJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/common.js'), 'utf8');
 const ordersDesignCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/orders-design-v2.css'), 'utf8');
 const ordersTableSimpleCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/orders-table-simple.css'), 'utf8');

@@ -143,10 +143,9 @@ body.planificar-page:not(.plan-technician-view) .plan-calendar-head-actions .btn
   }
 
   body.planificar-page:not(.plan-technician-view) {
-    /* style.css aplica zoom:.8 en este mismo intervalo de escritorio. */
-    height: 125dvh!important;
-    min-height: 125dvh!important;
-    max-height: 125dvh!important;
+    height: 100dvh!important;
+    min-height: 100dvh!important;
+    max-height: 100dvh!important;
     overflow: hidden!important;
   }
 

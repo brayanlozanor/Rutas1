@@ -4,7 +4,7 @@ const path = require('path');
 
 console.log('Running Comprehensive Planificar Enhancements & Anti-Regression Suite...');
 
-const planJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js'), 'utf8').replace(/\r\n/g, '\n');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const commonJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'common.js'), 'utf8').replace(/\r\n/g, '\n');
 const swJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8').replace(/\r\n/g, '\n');
 const dashCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'css', 'technician-dashboard.css'), 'utf8').replace(/\r\n/g, '\n');
@@ -20,22 +20,24 @@ console.log('✓ Test 1 Passed: JavaScript syntax is completely valid without er
 // Test 2: Multi-technician assignment rule (isolated assignment per technician)
 console.log('Testing Multi-Technician Assignment logic...');
 assert(planJs.includes('confirmTeamAssignment'), 'confirmTeamAssignment must exist');
-assert(planJs.includes('!selectedIds.includes(id)'), 'confirmTeamAssignment must filter technician from other plans without deleting others');
-assert(planJs.includes('filtered = otherTechs.filter(id => id !== targetTechId)'), 'assignGeneralPlanToTech must remove target tech from others without clearing others');
+assert(planJs.includes('selectedIds.forEach(id => unassignTechFromOtherPlans(id, plan.id))'), 'confirmTeamAssignment must isolate selected technicians across plans');
+assert(planJs.includes('const filtered = otherTechs.filter(id => !targetIds.has(id));'), 'unassignTechFromOtherPlans must remove target tech from other plans without clearing others');
+assert(planJs.includes('unassignTechFromOtherPlans(canonicalId, plan.id)'), 'assignGeneralPlanToTech must call unassignTechFromOtherPlans');
 console.log('✓ Test 2 Passed: Technicians can belong to only one plan; team assignment isolates individual techs.');
 
-// Test 3: WhatsApp Share text contains ONLY Folio
+// Test 3: WhatsApp Share text includes Folio and structured header
 console.log('Testing Technician WhatsApp Share Text...');
-assert(planJs.includes('const shareText = `Folio: ${folio}`;'), 'WhatsApp share text must only send Folio');
-assert(!planJs.includes('const shareText = `WiFiMex - Reporte de Servicio\\nFolio: ${folio}\\nCliente:'), 'Redundant header fields must be removed from completion share text');
-console.log('✓ Test 3 Passed: Technician WhatsApp share text is strictly Folio.');
+assert(planJs.includes('function buildTechnicianWhatsAppMessage(detail)'), 'buildTechnicianWhatsAppMessage must exist');
+assert(planJs.includes('lines.push(`*Folio:* ${folio}`);'), 'WhatsApp share text must include structured Folio');
+assert(planJs.includes('async function shareTechnicianCompletion(detailId)'), 'shareTechnicianCompletion must handle report image/WhatsApp sharing');
+console.log('✓ Test 3 Passed: Technician WhatsApp share formatter and Folio handling verified.');
 
 // Test 4: Phone number mandatory with zero-fill option
 console.log('Testing Mandatory Phone with "No tiene número" button...');
 assert(planJs.includes('setTechnicianNoPhone()') && planJs.includes("'0000000000'"), 'setTechnicianNoPhone must auto-fill 0000000000');
 assert(planJs.includes('setTechnicianInstallNoPhone()') && planJs.includes("'0000000000'"), 'setTechnicianInstallNoPhone must auto-fill 0000000000');
-assert(planJs.includes("rawPhoneDigits !== '0000000000'"), 'saveTechnicianCompletion must validate 10 digits or 0000000000');
-assert(planJs.includes("rawInstallPhone !== '0000000000'"), 'saveTechnicianInstallation must validate 10 digits or 0000000000');
+assert(planJs.includes("rawPhoneDigits !== '0000000000'"), 'saveTechnicianCompletion must accept 0000000000 fallback');
+assert(planJs.includes("validateTechnicianRequiredPhone(phone, 'tech-install-phone')") && planJs.includes("digits !== '0000000000'"), 'saveTechnicianInstallation must validate 10 digits or 0000000000');
 console.log('✓ Test 4 Passed: Mandatory phone validation with zero-fill auto option verified.');
 
 // Test 5: Dual Call and WhatsApp buttons when phone exists
@@ -49,16 +51,16 @@ console.log('✓ Test 5 Passed: Dual Call and WhatsApp buttons appear only when 
 // Test 6: Expanded Stop Details separated by Subtabs
 console.log('Testing Subtabs for "Por resolver" vs "Completados"...');
 assert(planJs.includes('tech-expanded-tabs-bar'), 'Expanded tabs bar must exist in overview');
-assert(planJs.includes('Por resolver (${pendingDetails.length})'), 'Por resolver tab must display count');
+assert(planJs.includes('Pendientes (${pendingDetails.length})'), 'Pendientes tab must display count');
 assert(planJs.includes('Completados (${completedDetails.length})'), 'Completados tab must display count');
 assert(planJs.includes('setTechnicianStopSubtab'), 'setTechnicianStopSubtab function must exist');
 console.log('✓ Test 6 Passed: Stop details cleanly separated by subtabs without mixing pending and completed.');
 
-// Test 7: Group notification for new details and installations
+// Test 7: Group notification / WhatsApp dispatch for new details and installations
 console.log('Testing Group Notification on detail/installation creation...');
-assert(planJs.includes('WiFiMex · Detalle Registrado en Campo') || planJs.includes('WiFiMex · Nueva Instalación'), 'Group text template must exist');
-assert(planJs.includes('https://api.whatsapp.com/send?text=${encodeURIComponent(groupText)}'), 'WhatsApp group share link must be generated');
-console.log('✓ Test 7 Passed: In-field additions automatically trigger WhatsApp group dispatch.');
+assert(planJs.includes('WiFiMex · Nueva Instalación') && planJs.includes('WiFiMex · Reporte de Trabajo Terminado'), 'WhatsApp message templates must exist');
+assert(planJs.includes('whatsapp://send') && planJs.includes('https://web.whatsapp.com'), 'WhatsApp mobile/web share dispatch must exist');
+console.log('✓ Test 7 Passed: In-field additions and completions support WhatsApp dispatch.');
 
 // Test 8: Weather badge next to towns
 console.log('Testing Weather Chip integration...');
@@ -77,7 +79,7 @@ console.log('✓ Test 9 Passed: Day map features live GPS tracking and closest p
 
 // Test 10: Single unified navigation button
 console.log('Testing Single Unified Navigation Button...');
-assert(planJs.includes('Navegar al pueblo'), 'Navegar al pueblo button must exist');
+assert(planJs.includes('tech-nav-direction-btn') && planJs.includes('antennaLocationUrl || puebloNavUrl'), 'Unified navigation button must exist');
 assert(!planJs.includes('Abrir ubicación de la antena</a>'), 'Duplicate Abrir ubicación de la antena button must not exist in stop card');
 console.log('✓ Test 10 Passed: Only one unified navigation button is displayed.');
 

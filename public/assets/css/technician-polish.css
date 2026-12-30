@@ -1,0 +1,590 @@
+/* Capa de pulido profesional para vista móvil / técnico */
+body.plan-technician-view,
+html[data-role="tecnico"] body {
+  background: #f1f5f9 !important;
+  color: #0f172a;
+}
+
+/* 1. Encabezado móvil tipo app nativa (especificidad superior a grid 44px 1fr 44px) */
+html body.plan-technician-view .tech-mobile-header,
+html body.plan-technician-view #tech-mobile-header,
+html.is-technician-env body .tech-mobile-header,
+html.is-technician-env body #tech-mobile-header {
+  display: flex !important;
+  grid-template-columns: none !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  height: auto !important;
+  min-height: 60px !important;
+  padding: 10px 12px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid #dbe6f3 !important;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05) !important;
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 1500 !important;
+}
+
+html body.plan-technician-view .tech-header-brand,
+html.is-technician-env body .tech-header-brand {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  min-width: 0 !important;
+  flex: 1 1 0% !important;
+  overflow: hidden !important;
+}
+
+html body.plan-technician-view .tech-header-avatar,
+html.is-technician-env body .tech-header-avatar {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 12px !important;
+  background: linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  font-family: 'Manrope', sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.04em !important;
+  display: grid !important;
+  place-items: center !important;
+  flex-shrink: 0 !important;
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.25) !important;
+}
+
+html body.plan-technician-view .tech-mobile-header .tech-header-title,
+html.is-technician-env body .tech-mobile-header .tech-header-title {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  text-align: left !important;
+  min-width: 0 !important;
+  flex: 1 1 0% !important;
+  overflow: hidden !important;
+}
+
+html body.plan-technician-view .tech-mobile-header .tech-header-title strong,
+html.is-technician-env body .tech-mobile-header .tech-header-title strong {
+  font-size: 15px !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+  line-height: 1.2 !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  width: 100% !important;
+}
+
+html body.plan-technician-view .tech-mobile-header .tech-header-title small,
+html.is-technician-env body .tech-mobile-header .tech-header-title small {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #64748b !important;
+  line-height: 1.25 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  width: 100% !important;
+  text-align: left !important;
+}
+
+html body.plan-technician-view .tech-header-right,
+html.is-technician-env body .tech-header-right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex: 0 0 auto !important;
+}
+
+/* Alineación uniforme horizontal para todas las tarjetas móviles */
+html[data-role="tecnico"] body.plan-technician-view .plan-shell,
+html.is-technician-env body.plan-technician-view .plan-shell {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 10px 12px 92px !important;
+  margin: 0 auto !important;
+  box-sizing: border-box !important;
+  gap: 10px !important;
+}
+
+html[data-role="tecnico"] body.plan-technician-view .plan-shell > *,
+html.is-technician-env body.plan-technician-view .plan-shell > * {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.plan-technician-view .tech-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+  white-space: nowrap;
+}
+
+.plan-technician-view .tech-sync-pill .tech-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.plan-technician-view .tech-sync-pill.is-pending {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.plan-technician-view .tech-sync-pill.is-pending .tech-sync-dot {
+  background: #d97706;
+}
+
+.plan-technician-view .tech-sync-pill.is-offline {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.plan-technician-view .tech-sync-pill.is-offline .tech-sync-dot {
+  background: #dc2626;
+}
+
+.plan-technician-view .tech-header-refresh,
+.plan-technician-view .tech-header-logout {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  border-radius: 10px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  cursor: pointer;
+}
+
+.plan-technician-view .tech-header-refresh {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0284c7;
+}
+
+.plan-technician-view .tech-header-refresh svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plan-technician-view .tech-header-logout {
+  border: 1px solid #fecdd3 !important;
+  background: #fff1f2 !important;
+}
+
+.plan-technician-view .tech-header-logout svg {
+  width: 17px !important;
+  height: 17px !important;
+  stroke: #e11d48 !important;
+}
+
+/* 2. Tarjeta de progreso y píldoras con mejor tipografía y legibilidad */
+body.plan-technician-view .tech-progress-compact {
+  border-radius: 16px !important;
+  border: 1px solid #dbe6f3 !important;
+  background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%) !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05) !important;
+  padding: 12px 14px !important;
+}
+
+body.plan-technician-view .tech-progress-compact-pct {
+  color: #0284c7 !important;
+  font-size: 16px !important;
+}
+
+body.plan-technician-view .tech-progress-mini-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+body.plan-technician-view .tech-mini-pill {
+  font-size: 11px !important;
+  padding: 4px 9px !important;
+  border-radius: 999px !important;
+  font-weight: 700 !important;
+}
+
+/* 3. Eliminar franja izquierda vacía (:before + padding 42–48px) en tarjetas de detalle del técnico */
+html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row.pending-summary,
+html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row.completed-summary,
+body.plan-technician-view .plan-stop-details-panel .plan-detail-row.pending-summary,
+body.plan-technician-view .plan-stop-details-panel .plan-detail-row.completed-summary {
+  padding: 13px 13px 13px 15px !important;
+  border-left-width: 4px !important;
+  border-radius: 12px !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+  min-height: 0 !important;
+}
+
+html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row:before,
+body.plan-technician-view .plan-stop-details-panel .plan-detail-row:before {
+  display: none !important;
+  content: none !important;
+}
+
+/* Escala tipográfica legible bajo el sol en campo */
+body.plan-technician-view .plan-detail-row .detail-client-line {
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+}
+
+body.plan-technician-view .plan-detail-row .detail-title-line {
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: #1e293b !important;
+  line-height: 1.42 !important;
+}
+
+body.plan-technician-view .plan-detail-row .detail-folio,
+body.plan-technician-view .tech-inline-detail-card .detail-folio {
+  font-size: 11px !important;
+  padding: 3px 8px !important;
+  border-radius: 6px !important;
+}
+
+body.plan-technician-view .plan-detail-row .plan-category-badge,
+body.plan-technician-view .tech-inline-detail-card .plan-category-badge,
+body.plan-technician-view .plan-detail-row .priority-badge,
+body.plan-technician-view .tech-inline-detail-card .priority-badge,
+body.plan-technician-view .plan-nonreal-badge {
+  font-size: 10.5px !important;
+  padding: 4px 8px !important;
+  border-radius: 6px !important;
+}
+
+/* Unificar acciones de contacto y acción principal en tarjetas de trabajo */
+body.plan-technician-view .tech-contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  grid-column: 1 / -1;
+}
+
+body.plan-technician-view .tech-call-btn,
+body.plan-technician-view .tech-whatsapp-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  flex: 1 1 110px !important;
+  min-height: 36px !important;
+  padding: 6px 12px !important;
+  border-radius: 9px !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  text-decoration: none !important;
+  box-sizing: border-box !important;
+}
+
+body.plan-technician-view .tech-call-btn {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #bfdbfe !important;
+}
+
+body.plan-technician-view .tech-whatsapp-btn {
+  background: #ecfdf5 !important;
+  color: #047857 !important;
+  border: 1px solid #a7f3d0 !important;
+}
+
+body.plan-technician-view .tech-whatsapp-btn .tech-btn-svg,
+body.plan-technician-view .tech-call-btn .tech-btn-svg {
+  width: 15px !important;
+  height: 15px !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 2.1 !important;
+}
+
+html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row.pending-summary .plan-detail-actions {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) !important;
+  gap: 8px !important;
+  margin-top: 6px !important;
+}
+
+html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .btn {
+  min-height: 40px !important;
+  border-radius: 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+}
+
+/* 4. Timeline profesional en pestaña Ruta */
+body.plan-technician-view .tech-route-stop-names {
+  position: relative;
+  display: flex !important;
+  flex-direction: column;
+  gap: 8px !important;
+}
+
+body.plan-technician-view .tech-route-leg-transit {
+  display: flex;
+  align-items: center;
+  padding-left: 16px;
+  position: relative;
+}
+
+body.plan-technician-view .tech-route-leg-transit::before {
+  content: '';
+  position: absolute;
+  left: 29px;
+  top: -8px;
+  bottom: -8px;
+  width: 2px;
+  background: #cbd5e1;
+}
+
+body.plan-technician-view .tech-route-leg-badge {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin-left: 24px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #dbe6f3;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+body.plan-technician-view .tech-route-stop-item {
+  border-radius: 14px !important;
+  border: 1px solid #dbe6f3 !important;
+  background: #ffffff !important;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+body.plan-technician-view .tech-route-stop-item.expanded {
+  border-color: #93c5fd !important;
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.08) !important;
+}
+
+body.plan-technician-view .tech-route-stop-btn {
+  width: 100%;
+  display: grid !important;
+  grid-template-columns: 32px minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 12px 14px !important;
+  background: #ffffff !important;
+  border: 0 !important;
+  text-align: left !important;
+}
+
+body.plan-technician-view .tech-route-stop-btn > span:first-child {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 900;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 2px solid #93c5fd;
+}
+
+body.plan-technician-view .tech-route-stop-item.is-complete .tech-route-stop-btn > span:first-child {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #4ade80;
+}
+
+body.plan-technician-view .tech-route-stop-item.is-partial .tech-route-stop-btn > span:first-child {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: #fbbf24;
+}
+
+body.plan-technician-view .tech-route-stop-btn .tech-stop-name {
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+}
+
+body.plan-technician-view .tech-stop-progress-text {
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+body.plan-technician-view .tech-route-stop-item.is-complete .tech-stop-progress-text {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* 5. Mapa secundario colapsable en Detalles */
+body.plan-technician-view .tech-day-map-card {
+  border-radius: 16px !important;
+  border: 1px solid #dbe6f3 !important;
+  background: #ffffff !important;
+  overflow: hidden;
+  margin-top: 10px;
+}
+
+body.plan-technician-view .tech-day-map-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+body.plan-technician-view .tech-day-map-header strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+body.plan-technician-view .tech-day-map-header small {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+body.plan-technician-view .tech-day-map-card.is-collapsed .tech-day-map-body {
+  display: none !important;
+}
+
+/* 6. Barra de navegación inferior clara (sin botón Agregar compitiendo con tab activo) */
+body.plan-technician-view .tech-bottom-nav.tech-bottom-nav-three {
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  height: auto !important;
+  min-height: 62px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-top: 1px solid #dbe6f3 !important;
+  box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.08) !important;
+  gap: 8px !important;
+}
+
+body.plan-technician-view .tech-bottom-nav.tech-bottom-nav-three button {
+  position: relative;
+  border-radius: 12px !important;
+  color: #64748b !important;
+  padding: 6px 4px !important;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+body.plan-technician-view .tech-bottom-nav.tech-bottom-nav-three button.active {
+  color: #0284c7 !important;
+  background: #eff6ff !important;
+}
+
+body.plan-technician-view .tech-bottom-nav.tech-bottom-nav-three button:last-child {
+  color: #ffffff !important;
+  background: linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%) !important;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.28) !important;
+}
+
+body.plan-technician-view .tech-bottom-nav.tech-bottom-nav-three button:last-child span {
+  color: #ffffff !important;
+}
+
+body.plan-technician-view .tech-evidence-actions label.btn.bc {
+  color: #ffffff !important;
+}
+
+body.plan-technician-view .tech-evidence-actions label.btn.bgh {
+  color: #1e293b !important;
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+.plan-technician-view .tech-sync-pill {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tech-offline-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tech-offline-stats-grid > div {
+  padding: 10px 12px;
+  border: 1px solid #dbe6f3;
+  border-radius: 12px;
+  background: #f8fbff;
+}
+
+.tech-offline-stats-grid small {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  margin-bottom: 2px;
+}
+
+.tech-offline-stats-grid strong {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0284c7;
+}
+
+.tech-offline-meta-box {
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  font-size: 12px;
+  color: #334155;
+  display: grid;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.tech-offline-actions-col {
+  display: grid;
+  gap: 10px;
+}
+
+.tech-offline-import-label {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin: 0 !important;
+}

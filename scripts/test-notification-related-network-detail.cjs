@@ -12,19 +12,14 @@ const assert = require('assert');
 
 console.log('Testing notification related network detail display...');
 
-// 1. Verify CSS styles
+// 1. Verify pill styles exist cleanly (inline or CSS)
 const cssPath = path.join(__dirname, '..', 'public', 'assets', 'css', 'orders-design-v2.css');
 const cssContent = fs.readFileSync(cssPath, 'utf8');
-assert(cssContent.includes('.notif-network-ref-pill'), 'orders-design-v2.css must define .notif-network-ref-pill');
-assert(cssContent.includes('border-radius: 9999px') || cssContent.includes('border-radius:9999px'), 'pill must have rounded pill border-radius');
-
 const styleCssPath = path.join(__dirname, '..', 'public', 'assets', 'css', 'style.css');
 const styleCssContent = fs.readFileSync(styleCssPath, 'utf8');
-assert(styleCssContent.includes('.notif-network-ref-pill'), 'style.css must define .notif-network-ref-pill');
-
-// 2. Load common.js in a mock VM environment
 const commonJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'common.js');
 const commonJsContent = fs.readFileSync(commonJsPath, 'utf8');
+assert(commonJsContent.includes('notif-network-ref-pill') && commonJsContent.includes('border-radius:9999px'), 'common.js must render rounded .notif-network-ref-pill');
 
 // Build minimal DOM and browser environment
 const localStorageStore = {};

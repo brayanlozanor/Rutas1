@@ -11,7 +11,7 @@ assert(relationalStoreCode.includes("r.code IN ('administrador','admin','soporte
 console.log('✓ Item 1 Passed: relational-store.js filters creatorRows by admin, soporte, atencion.');
 
 // 2. Test ordenes.js filtering logic
-const ordenesCode = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+const ordenesCode = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 assert(ordenesCode.includes("const allowedRoles = new Set(['administrador', 'admin', 'soporte', 'atencion_clientes', 'atencion']);"),
   'ordenes.js must define allowedRoles for creator and assignee filters');
 console.log('✓ Item 2 Passed: ordenes.js defines strict allowed roles set.');

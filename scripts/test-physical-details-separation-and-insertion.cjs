@@ -13,7 +13,7 @@ const nodosJsPath = path.join(__dirname, '..', 'public', 'assets', 'js', 'nodos.
 const cssPath = path.join(__dirname, '..', 'public', 'assets', 'css', 'orders-design-v2.css');
 
 const commonJs = fs.readFileSync(commonJsPath, 'utf8').replace(/\r\n/g, '\n');
-const ordenesJs = fs.readFileSync(ordenesJsPath, 'utf8').replace(/\r\n/g, '\n');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(ordenesJsPath.replace(/ordenes\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const antenasJs = fs.readFileSync(antenasJsPath, 'utf8').replace(/\r\n/g, '\n');
 const nodosJs = fs.readFileSync(nodosJsPath, 'utf8').replace(/\r\n/g, '\n');
 const css = fs.readFileSync(cssPath, 'utf8').replace(/\r\n/g, '\n');
@@ -122,6 +122,7 @@ const sandbox = {
     confirmationsAsked.push(options);
     return true; // Simulate user confirming summary
   },
+  validateWirelessCategorySelector: () => true,
   saveRecord: async (table, record) => {
     savedRecords.push({ table, record: JSON.parse(JSON.stringify(record)) });
     return true;

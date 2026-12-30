@@ -4,8 +4,7 @@ const path = require('path');
 
 console.log('--- TEST: Technician Fluid Process, Robust Exceptions & Mobile Performance ---');
 
-const planificarJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8');
-const tecnicoRutaJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/tecnico-ruta.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planificarHtml = fs.readFileSync(path.join(__dirname, '../public/planificar.html'), 'utf8');
 const technicianCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/technician-view-modes.css'), 'utf8');
 const towerModalCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/tower-material-modal.css'), 'utf8');
@@ -20,7 +19,6 @@ console.log('✓ 1. Non-intrusive material prompt dismissal verified.');
 // 2. Check resilient photo compression (never crashes, capped dimensions)
 assert(planificarJs.includes('async function compressTechnicianPhoto'), 'compressTechnicianPhoto must be async and resilient');
 assert(planificarJs.includes('maxSide: 1200'), 'compressTechnicianPhoto must cap at 1200 maxSide for low RAM');
-assert(tecnicoRutaJs.includes('maxSide: 1200'), 'compressTechPhoto in tecnico-ruta must cap at 1200 maxSide');
 console.log('✓ 2. Photo compression resilience & RAM optimization verified.');
 
 // 3. Check GPS non-blocking fallbacks
@@ -28,14 +26,16 @@ assert(planificarJs.includes('enableHighAccuracy: false'), 'GPS should use false
 assert(planificarJs.includes('GPS no disponible. Se asignó la ubicación del sitio.'), 'GPS fallback to site coordinates verified');
 console.log('✓ 3. Non-blocking GPS fallbacks verified.');
 
+const apiJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/api.js'), 'utf8');
+
 // 4. Check saveTechnicianCompletion soft validation & offline resilience
 assert(!planificarJs.includes('El número telefónico es obligatorio (10 dígitos). Si no tiene número'), 'Must NOT block technician with mandatory phone error in completion');
-assert(planificarJs.includes('Guardado localmente (sin señal)'), 'Offline resilience notification present in completion flow');
+assert(planificarJs.includes('savePlanificarOfflineSnapshot()') && apiJs.includes('Cambios guardados en este dispositivo para sincronizar al volver la señal'), 'Offline resilience present in completion flow');
 console.log('✓ 4. saveTechnicianCompletion non-blocking phone & offline resilience verified.');
 
 // 5. Check saveTechnicianInstallation soft validation & offline resilience
 assert(!planificarJs.includes('Ingresa un teléfono de 10 dígitos o pulsa "No tiene número".'), 'Must NOT block technician with mandatory phone error in new installation');
-assert(planificarJs.includes('Guardado localmente (sin conexión a internet). Se sincronizará al tener señal.'), 'Offline resilience present in installation flow');
+assert(planificarJs.includes('saveRecord(\'workOrders\', order)') && apiJs.includes('Registro guardado en este dispositivo; se subirá automáticamente al volver la señal'), 'Offline resilience present in installation flow');
 console.log('✓ 5. saveTechnicianInstallation non-blocking phone & offline resilience verified.');
 
 // 6. Check reportPlanDetailIncomplete & reportWholeStopIncomplete offline resilience

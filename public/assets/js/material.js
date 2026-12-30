@@ -3677,3 +3677,22 @@ async function cargarDirectorioTecnicos() {
     return false;
   }
 }
+
+function exportMaterialCatalogCsv() {
+  const list = (state.materials || []).filter(m => !m.deletedAt);
+  const rows = list.map(m => {
+    const status = Number(m.stock) <= 0 ? 'Sin stock' : (Number(m.stock) <= Number(m.minimumStock) ? 'Stock bajo' : 'Disponible');
+    return [`MAT-${String(m.id || '').slice(-6).toUpperCase()}`, m.name || '', m.unit || '', Number(m.stock) || 0, Number(m.minimumStock) || 0, status, m.notes || ''];
+  });
+  downloadCsvFile(`wifimex-material-inventario-${new Date().toISOString().slice(0, 10)}.csv`, ['Clave', 'Material', 'Unidad', 'Existencia', 'Mínimo', 'Estado', 'Notas'], rows);
+}
+
+function exportMaterialDispatchesCsv() {
+  const list = typeof getAllDispatches === 'function' ? getAllDispatches() : [];
+  const rows = list.map(d => {
+    const folios = typeof getDispatchFolios === 'function' ? getDispatchFolios(d) : { deliveryFolio: d.id, receiptFolio: '' };
+    const itemsText = (Array.isArray(d.items) ? d.items : []).map(it => `${it.name || it.materialName || ''} x${it.quantity || 0}`).join(' | ');
+    return [folios.deliveryFolio || d.id || '', folios.receiptFolio || '', d.technicianName || '', d.status || '', itemsText, d.createdAt ? new Date(d.createdAt).toLocaleString('es-MX') : '', d.notes || ''];
+  });
+  downloadCsvFile(`wifimex-material-entregas-${new Date().toISOString().slice(0, 10)}.csv`, ['Folio Entrega', 'Folio Recepción', 'Técnico', 'Estado', 'Materiales', 'Fecha', 'Notas'], rows);
+}

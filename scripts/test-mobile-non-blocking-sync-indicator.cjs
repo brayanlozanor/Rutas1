@@ -6,7 +6,7 @@ const vm = require('vm');
 console.log('--- TEST: Mobile Non-Blocking Realtime Sync & Compact Indicator ---');
 
 const apiJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/api.js'), 'utf8').replace(/\r\n/g, '\n');
-const planificarJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8').replace(/\r\n/g, '\n');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const techCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/technician-dashboard.css'), 'utf8');
 const styleCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/style.css'), 'utf8');
 

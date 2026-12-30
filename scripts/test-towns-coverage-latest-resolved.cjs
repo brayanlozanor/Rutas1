@@ -3,7 +3,7 @@ const path = require('path');
 const assert = require('assert');
 
 const baseDir = path.join(__dirname, '..');
-const planificarJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planUiCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/plan-ui-v2.css'), 'utf8');
 
 console.log('--- TEST 1: Verificando CSS de town-coverage-resolved-wait ---');
@@ -58,7 +58,7 @@ ${planificarJs.substring(planificarJs.indexOf('function getTownUrgencyInfo'), pl
 vm.runInContext(codeToRun, context);
 
 const results = context.calculateTownCoverageData();
-const puebloAlto = results.find(r => r.townName === 'Pueblo Alto');
+const puebloAlto = results.find(r => r.townName === 'PUEBLO ALTO');
 assert(puebloAlto, 'Pueblo Alto debe existir');
 assert(puebloAlto.isCovered80, 'Pueblo Alto debe tener >80%');
 assert(puebloAlto.latestResolvedDate, 'Pueblo Alto debe tener latestResolvedDate');

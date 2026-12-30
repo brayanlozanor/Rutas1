@@ -2553,6 +2553,63 @@ body.planificar-page .plan-fullscreen-point-marker.is-dot {
   box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28) !important;
 }
 
+body.planificar-page:not(.plan-technician-view) .plan-board-header-banner {
+  border-radius: 13px !important;
+  border: 1px solid #d5e2f2 !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f6faff 100%) !important;
+  padding: 10px 14px !important;
+  box-shadow: 0 3px 12px rgba(15, 39, 66, 0.05) !important;
+}
+
+body.planificar-page:not(.plan-technician-view) .plan-command-bar {
+  padding: 6px 8px !important;
+  gap: 7px !important;
+  border-radius: 11px !important;
+  border: 1px solid #d6e3f0 !important;
+}
+
+body.planificar-page:not(.plan-technician-view) .plan-command-bar .search-input,
+body.planificar-page:not(.plan-technician-view) .plan-command-bar .btn {
+  min-height: 36px !important;
+  height: 36px !important;
+}
+
+body.planificar-page #plan-fullscreen-activity-filter {
+  max-width: 196px;
+  font-weight: 700;
+}
+
+body.planificar-page .plan-fs-res-badge {
+  position: absolute;
+  top: -7px;
+  right: -8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #7c3aed;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  font: 900 7.5px/1 Arial, sans-serif;
+  pointer-events: none;
+}
+
+body.planificar-page .plan-fs-res-legend {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 15px !important;
+  height: 15px !important;
+  border-radius: 50% !important;
+  background: #7c3aed !important;
+  color: #ffffff !important;
+  font: 900 9px/1 Arial, sans-serif !important;
+  font-style: normal !important;
+}
+
 body.planificar-page #plan-fullscreen-icons-btn.is-active,
 body.planificar-page #plan-fullscreen-names-btn.is-active,
 body.planificar-page #plan-fullscreen-stop-names-btn.is-active {

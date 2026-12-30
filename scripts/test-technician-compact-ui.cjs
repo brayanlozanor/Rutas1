@@ -10,7 +10,7 @@ const vm = require('vm');
 
 console.log('--- 1. Testing JS Code & Regex Patterns ---');
 const jsPath = path.join(__dirname, '../public/assets/js/planificar.js');
-const jsCode = fs.readFileSync(jsPath, 'utf8');
+const jsCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(jsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // Ensure emojis are not present in key technician UI strings
 assert.ok(!jsCode.includes('<span class="tower-btn-icon">🗼</span>'), 'towerHeaderBtn must not have 🗼 emoji');

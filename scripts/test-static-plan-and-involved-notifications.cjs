@@ -4,9 +4,9 @@ const assert = require('assert');
 
 console.log('Testing Static Plan, Image Section Removal, Admin Evidence Optionality & Involved Notifications...');
 
-const ordenesJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const commonJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/common.js'), 'utf8');
-const planJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/plan-reference.css'), 'utf8');
 const planHtml = fs.readFileSync(path.join(__dirname, '../public/planificar.html'), 'utf8');
 

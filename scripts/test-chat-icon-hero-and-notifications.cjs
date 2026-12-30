@@ -4,7 +4,7 @@ const vm = require('vm');
 
 console.log('Testing Chat Icon, Hero Responsiveness, and Notification Center Navigation...');
 
-const ordenesJs = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const commonJs = fs.readFileSync('public/assets/js/common.js', 'utf8');
 const ordersDesignCss = fs.readFileSync('public/assets/css/orders-design-v2.css', 'utf8');
 const detailViewCss = fs.readFileSync('public/assets/css/detail-view-toggle.css', 'utf8');
@@ -69,6 +69,7 @@ const sandbox = {
   ],
   setStoredNotificationsInbox: () => {},
   renderNotificationCenter: () => {},
+  markCloudNotificationsRead: () => {},
   encodeURIComponent: global.encodeURIComponent,
   decodeURIComponent: global.decodeURIComponent
 };

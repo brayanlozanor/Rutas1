@@ -11,7 +11,7 @@ const styleCssPath = path.join(ROOT, 'public', 'assets', 'css', 'style.css');
 const stopCardCssPath = path.join(ROOT, 'public', 'assets', 'css', 'plan-stop-card-exact.css');
 const stopCardsCssPath = path.join(ROOT, 'public', 'assets', 'css', 'plan-stop-cards.css');
 
-const planJs = fs.readFileSync(planJsPath, 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(planJsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const apiJs = fs.readFileSync(apiJsPath, 'utf8');
 const styleCss = fs.readFileSync(styleCssPath, 'utf8');
 const stopCardCss = fs.readFileSync(stopCardCssPath, 'utf8');
@@ -42,8 +42,8 @@ console.log('✓ 3. deleteStop elimina paradas sin fallas de tipo ni desincroniz
 
 // 4. Verificar que general-plan-tools no se oculta para administradores cuando se selecciona un técnico
 console.log('4. Verificando persistencia de botones de plan al seleccionar técnico y actualizar...');
-assert(planJs.includes('generalTools.style.display = (canManage || selectedTechId === SHARED_PLAN_ID) ? \'block\' : \'none\''),
-    'generalTools debe permanecer en block para administradores (canManage) incluso si se selecciona un técnico');
+assert(planJs.includes('if (generalTools) generalTools.style.display = \'block\';'),
+    'generalTools debe permanecer en block para administradores cuando gestionan planes');
 console.log('✓ 4. Los botones y herramientas de planificación no desaparecen al cambiar de técnico.');
 
 // 5. Verificar que renderPlan y refreshPlanAfterSync están protegidos con try...catch

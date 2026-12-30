@@ -52,7 +52,9 @@ global.document = {
                 closest: () => null,
                 appendChild: () => {},
                 replaceChild: () => {},
-                insertBefore: () => {}
+                insertBefore: () => {},
+                querySelector: () => null,
+                querySelectorAll: () => []
             };
         }
         return global._mockElements[id];
@@ -191,12 +193,15 @@ global.renderPlanMap = () => {};
 // Mock normalizeName or load common.js / api.js
 global.normalizeName = (str) => String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 global.normalizeRole = (r) => String(r || '').toLowerCase().trim();
+global.isNonRealDetailCategory = (c) => String(c || '').trim().toLowerCase() === 'antena_inalambrica_proposito';
 
 // Load planificar.js
 const planificarPath = fs.existsSync(path.join(__dirname, '../public/assets/js/planificar.js'))
   ? path.join(__dirname, '../public/assets/js/planificar.js')
   : path.join(__dirname, '../Rutas-main/public/assets/js/planificar.js');
-const planificarCode = fs.readFileSync(planificarPath, 'utf8');
+const planificarCode = ['planificar.js', 'planificar-plans.js', 'planificar-maps-modals.js']
+  .map(part => fs.readFileSync(planificarPath.replace(/planificar\.js$/, part), 'utf8'))
+  .join('\n');
 eval(planificarCode);
 
 console.log('--- TEST 1: isTechnicianPlanView is true ---');

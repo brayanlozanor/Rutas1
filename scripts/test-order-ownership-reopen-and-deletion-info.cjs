@@ -6,7 +6,7 @@ const vm = require('vm');
 console.log('Testing Detail Ownership, Reopen Permissions, Unresolvable Icons & Complete Deletion Info...');
 
 // --- 1. Test ordenes.js logic ---
-const ordenesCode = fs.readFileSync(path.resolve('public/assets/js/ordenes.js'), 'utf8');
+const ordenesCode = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.resolve('public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 
 // Set up VM context for testing ordenes.js helper functions
 let currentUser = { id: 'u_soporte_1', username: 'soporte_user', name: 'Soporte Juan', role: 'soporte' };
@@ -25,6 +25,7 @@ const mockContext = {
   },
   getCurrentUser: () => currentUser,
   userHasRole: (...roles) => roles.some(r => currentRoles.includes(r)),
+  activeOrderDetailKind: 'network',
   normalizeName: (str) => String(str || '').toLowerCase().trim(),
   orderEscape: (s) => String(s || ''),
   notify: (msg, type) => { notifyMessages.push({ msg, type }); }
@@ -143,7 +144,7 @@ assert(commonCode.includes("if (document.querySelector('.tech-bottom-nav')"), 'c
 console.log('✓ Test 6 Passed: Floating bell is completely hidden and cannot overlap mobile bottom nav.');
 
 // Test 7: Technician stop and transit layout
-const planCode = fs.readFileSync(path.resolve('public/assets/js/planificar.js'), 'utf8');
+const planCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.resolve('public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 assert(!planCode.includes('<div class="tech-route-leg-line"></div>'), 'planificar.js removed cutting vertical dashed line from transit banner');
 assert(dashCss.includes('.tech-stop-name') && dashCss.includes('grid-column: 2 !important;'), 'Stop name must be pinned to grid column 2');
 assert(dashCss.includes('.tech-stop-badge-col') && dashCss.includes('grid-column: 3 !important;'), 'Stop badge must be pinned to grid column 3');

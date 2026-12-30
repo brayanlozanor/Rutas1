@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const ordenesJs = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 
 console.log('Testing Support Network Detail Pueblo Field & Persistence...');
 

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const planner = fs.readFileSync('public/assets/js/planificar.js', 'utf8');
+const planner = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(('public/assets/js/planificar.js').replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const login = fs.readFileSync('public/assets/js/login.js', 'utf8');
 
 function extractFunction(name) {
@@ -17,6 +17,8 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext([
+  'function isResidentialNewInstallation(d) { return d && d.detailKind === "residential" && d.category === "instalacion_residencial"; }',
+  'function isNonRealDetailCategory(c) { return String(c || "").toLowerCase() === "antena_inalambrica_proposito"; }',
   extractFunction('isPendingPlanDetail'),
   extractFunction('getPlanDetailCompletionTime'),
   extractFunction('wasDetailResolvedDuringStop'),
@@ -50,7 +52,7 @@ const completedIds = context.readCompleted(stop).map(item => item.id);
 if (!completedIds.includes('assigned-completed')) throw new Error('El completado del plan no aparece');
 if (completedIds.includes('old-completed')) throw new Error('El historial incluye un completado anterior al plan');
 
-if (!planner.includes('class="stop-detail-switch pending') || !planner.includes('class="stop-detail-switch completed')) {
+if (!planner.includes('class="btn bsm bgh stop-action-pending"') || !planner.includes('class="btn bsm plan-resolved-toggle stop-action-completed')) {
   throw new Error('Faltan los contadores visibles de pendientes y completados');
 }
 if (!login.includes("role === 'tecnico' ? 'planificar.html' : 'dashboard.html'")) {

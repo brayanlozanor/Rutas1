@@ -4,32 +4,51 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
   <title>WiFiMex · Órdenes</title>
-  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20260724">
+  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20261229-v69">
   <link
-    href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Inter:wght@400;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=20260902-evidence-viewer-v1">
-  <link rel="stylesheet" href="assets/css/sidebar-compact.css?v=20260830-responsive-colors-v3">
-  <link rel="stylesheet" href="assets/css/orders-reference.css?v=20261110-full-table-v2">
-  <link rel="stylesheet" href="assets/css/orders-table-simple.css?v=20261116-chat-fluidity-v1">
-  <link rel="stylesheet" href="assets/css/orders-design-v2.css?v=20261125-sent-badge-stack-v5">
-  <link rel="stylesheet" href="assets/css/detail-view-toggle.css?v=20261123-physical-target-v1">
-  <link rel="stylesheet" href="assets/css/inventory-pagination.css?v=20261111-pagination-parity-v4">
-  <link rel="stylesheet" href="assets/css/tower-material-modal.css?v=20261116-chat-fluidity-v1">
+  <link rel="stylesheet" href="assets/css/style.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/sidebar-compact.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/orders-reference.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/orders-table-simple.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/orders-design-v2.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/detail-view-toggle.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/residenciales.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/inventory-pagination.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/tower-material-modal.css?v=20261229-v69">
+  <link id="netops-theme-pro-css" rel="stylesheet" href="assets/css/theme-pro.css?v=20261229-v69">
   <script>
     try {
-      document.documentElement.dataset.role = (JSON.parse(localStorage.getItem('user') || '{}').role || '').toLowerCase();
-      const initialKind = new URLSearchParams(window.location.search).get('detailKind') === 'physical' ? 'physical' : 'network';
+      var _u = JSON.parse(localStorage.getItem('user') || '{}');
+      var _r = (_u.role || '').toLowerCase();
+      document.documentElement.dataset.role = _r;
+      document.documentElement.classList.add('no-sidebar-transition');
+      if (_r !== 'tecnico' && !document.documentElement.classList.contains('is-technician-env') && window.innerWidth >= 769) {
+        var _b = JSON.parse(localStorage.getItem('netops_boot_ui_prefs_v1') || 'null');
+        var _uid = String(_u.id || _u.username || '');
+        if (_b && _b.uid === _uid && _b.vars) {
+          var _rt = document.documentElement;
+          _rt.classList.add('netops-desktop-theme');
+          if (_b.fontScale) _rt.dataset.fontScale = _b.fontScale;
+          if (_b.accent && _b.accent !== '#0b6ef3') _rt.dataset.hasCustomAccent = '1';
+          for (var _k in _b.vars) _rt.style.setProperty(_k, _b.vars[_k]);
+        }
+      }
+      const requestedKind = new URLSearchParams(window.location.search).get('detailKind');
+      const initialKind = requestedKind === 'network' ? 'network' : requestedKind === 'residential' ? 'residential' : 'physical';
       document.documentElement.dataset.detailKind = initialKind;
-      document.title = initialKind === 'physical' ? 'WiFiMex · Detalles físicos' : 'WiFiMex · Detalles de red';
+      document.title = initialKind === 'physical' ? 'WiFiMex · Detalles físicos' : initialKind === 'residential' ? 'WiFiMex · Instalaciones residenciales' : 'WiFiMex · Detalles de red';
     } catch (e) { }
   </script>
 </head>
 
 <body class="orders-page" onload="initOrdenesPage()">
-  <script>if (localStorage.getItem('netops_menu_open_v3') === '0') document.body.classList.add('sidebar-collapsed')</script>
-  <div class="topbar">
+  <script>try{document.documentElement.classList.add('no-sidebar-transition');if(localStorage.getItem('netops_menu_open_v3')==='0'||window.innerWidth<=980)document.body.classList.add('sidebar-collapsed');var _dk=new URLSearchParams(window.location.search).get('detailKind');document.body.dataset.detailKind=(_dk==='physical'||_dk==='residential')?_dk:'network';}catch(e){}</script>
+  <div class="topbar app-sidebar">
     <a href="mapa.html" class="logo-link">
       <div class="logo">WiFi<span>Mex</span></div>
     </a>
@@ -40,6 +59,7 @@
       <a href="planificar.html" class="nb">Planificar</a>
       <a href="ordenes.html?detailKind=network" class="nb">Detalles de red</a>
       <a href="ordenes.html?detailKind=physical" class="nb">Detalles físicos</a>
+      <a href="ordenes.html?detailKind=residential" class="nb">Residenciales</a>
       <a href="material.html" class="nb">Material</a>
       <a href="tecnicos.html" class="nb">Usuarios</a>
     </nav>
@@ -63,46 +83,86 @@
           </div>
           <script>
             (function() {
-              const k = new URLSearchParams(window.location.search).get('detailKind');
-              if (k === 'physical') {
-                const ht = document.getElementById('orders-hero-title');
-                const hs = document.getElementById('orders-hero-subtitle');
+              const raw = new URLSearchParams(window.location.search).get('detailKind');
+              const k = raw === 'physical' || raw === 'residential' ? raw : 'network';
+              const ht = document.getElementById('orders-hero-title');
+              const hs = document.getElementById('orders-hero-subtitle');
+              if (k === 'residential') {
+                document.title = 'WiFiMex · Instalaciones residenciales';
+                if (ht) ht.textContent = 'Residenciales';
+                if (hs) hs.textContent = 'Nuevas instalaciones, atención de detalles y servicios instalados.';
+              } else if (k === 'physical') {
+                document.title = 'WiFiMex · Detalles físicos';
                 if (ht) ht.textContent = 'Detalles físicos';
-                if (hs) hs.textContent = 'Registro de infraestructura física para consulta y resolución en campo.';
+                if (hs) hs.textContent = 'Consulta y seguimiento de detalles físicos en campo.';
               }
+              ['network', 'physical', 'residential'].forEach(kind => {
+                const tab = document.getElementById('order-tab-' + kind);
+                if (tab) {
+                  tab.classList.toggle('is-active', kind === k);
+                  tab.setAttribute('aria-selected', String(kind === k));
+                }
+              });
             })();
           </script>
         </div>
-        <div class="order-detail-tabs" role="tablist" aria-label="Tipo de detalle" style="display: none !important;">
-          <button id="order-tab-network" class="order-detail-tab" type="button" role="tab" aria-selected="false"
-            onclick="selectOrderDetailKind('network')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
-              <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
-              <path d="M19 16v2a7 7 0 0 1-7 7m-2 0h-1"/>
-            </svg> Detalles de red</button>
+        <div class="order-detail-tabs" role="tablist" aria-label="Tipo de detalle">
           <button id="order-tab-physical" class="order-detail-tab is-active" type="button" role="tab"
             aria-selected="true" onclick="selectOrderDetailKind('physical')"><svg viewBox="0 0 24 24">
               <path d="M14 6a4 4 0 0 0-5 5L3 17l4 4 6-6a4 4 0 0 0 5-5l-3 3-4-4z" />
-            </svg> Detalles físicos</button>
+            </svg> Detalles f&#237;sicos de antena</button>
+          <button id="order-tab-residential" class="order-detail-tab" type="button" role="tab" aria-selected="false" onclick="selectOrderDetailKind('residential')">Residenciales</button>
         </div>
       </div>
       <div class="stats-grid compact-stats orders-stats">
-        <div class="stat-card stat-pending"><span class="order-stat-icon">◷</span>
+        <div class="stat-card stat-pending" id="wo-stat-pending-card"><span class="order-stat-icon">◷</span>
           <div>
             <div class="label">Pendientes</div><strong id="wo-pending">0</strong>
           </div>
         </div>
-        <div class="stat-card stat-critical"><span class="order-stat-icon">!</span>
+        <div class="stat-card stat-network-ref" id="wo-stat-network-ref-card" style="display:none;cursor:pointer;"
+          onclick="selectOrderDetailKind('network', true)"
+          title="Detalles de red pendientes (solo referencia; no se muestran en esta tabla)">
+          <span class="order-stat-icon">⇄</span>
+          <div>
+            <div class="label">De red</div><strong id="wo-network-ref">0</strong>
+          </div>
+        </div>
+        <div class="stat-card stat-critical" id="wo-stat-critical-card"><span class="order-stat-icon">!</span>
           <div>
             <div class="label">Críticas</div><strong id="wo-critical">0</strong>
           </div>
         </div>
-        <div class="stat-card stat-done"><span class="order-stat-icon">✓</span>
+        <div class="stat-card stat-done" id="wo-stat-done-card"><span class="order-stat-icon">✓</span>
           <div>
             <div class="label">Completadas</div><strong id="wo-done">0</strong>
           </div>
         </div>
-        <div class="stat-card stat-total"><span class="order-stat-icon">▦</span>
+        <div class="stat-card stat-pending" id="wo-stat-res-pending-card" style="display:none;cursor:pointer;"
+          onclick="if(typeof selectResidentialView==='function')selectResidentialView('new')"
+          title="Instalaciones residenciales pendientes por completar">
+          <span class="order-stat-icon">◷</span>
+          <div>
+            <div class="label">Inst. pendientes</div><strong id="wo-res-pending">0</strong>
+          </div>
+        </div>
+        <div class="stat-card stat-done" id="wo-stat-res-installed-card" style="display:none;cursor:pointer;"
+          onclick="if(typeof selectResidentialView==='function')selectResidentialView('installed')"
+          title="Total de instalaciones residenciales completadas (Instalados)">
+          <span class="order-stat-icon">✓</span>
+          <div>
+            <div class="label">Instalados</div><strong id="wo-res-installed">0</strong>
+          </div>
+        </div>
+        <div class="stat-card stat-res-details" id="wo-stat-res-details-card" style="display:none;cursor:pointer;"
+          onclick="if(typeof selectResidentialView==='function')selectResidentialView('details')"
+          title="Total de detalles / fallas residenciales">
+          <span class="order-stat-icon">🛠</span>
+          <div>
+            <div class="label">Detalles res.</div><strong id="wo-res-details">0</strong>
+          </div>
+        </div>
+        <div class="stat-card stat-total" id="wo-stat-total-card"><span class="order-stat-icon">▦</span>
           <div>
             <div class="label">Total</div><strong id="wo-total">0</strong>
           </div>
@@ -131,7 +191,11 @@
             <path d="M18 20V10M12 20V4M6 20v-6" />
           </svg> <span>Resumen estadístico</span></button>
         <button id="wo-clear-filters" type="button" class="btn bgh order-clear-button"
-          onclick="clearOrderFilters()"><span aria-hidden="true">▽</span> Limpiar filtros</button>
+          onclick="clearOrderFilters()"><svg class="ui-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg> Limpiar filtros</button>
+        <button id="wo-export-csv-btn" type="button" class="btn bgh order-export-button"
+          onclick="exportOrdersToCsv()" title="Exportar tabla filtrada a CSV / Excel"><svg class="ui-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Exportar CSV</button>
+        <button id="wo-trash-btn" type="button" class="btn bgh" data-admin-only
+          onclick="openTrashModal()" title="Papelera de registros eliminados"><svg class="ui-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg> Papelera</button>
         <label class="order-search-box" for="wo-search"><svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-4-4" />
@@ -185,13 +249,20 @@
                 por</span><b>⌄</b></button>
             <div class="order-filter-menu" data-order-filter-menu="creator"></div>
           </div>
-          <select id="wo-sort" style="display:none;" onchange="resetOrderPagination()">
-            <option value="priority" selected>Prioridad y fecha</option>
+          <select id="wo-sort" aria-label="Ordenar detalles" style="display:none;" onchange="resetOrderPagination()">
+            <option value="priority" selected>Prioridad: mayor a menor y antena</option>
+            <option value="priority_desc">Prioridad: mayor a menor</option>
+            <option value="priority_asc">Prioridad: menor a mayor</option>
             <option value="status">Por estado</option>
-            <option value="newest">Más recientes</option>
-            <option value="oldest">Más antiguas</option>
+            <option value="status_desc">Estado: concluidos primero</option>
+            <option value="newest">Fecha de registro: más recientes primero</option>
+            <option value="oldest">Fecha de registro: más antiguas primero</option>
+            <option value="zone">Zona A-Z</option>
+            <option value="zone_desc">Zona Z-A</option>
             <option value="town">Pueblo A-Z</option>
+            <option value="town_desc">Pueblo Z-A</option>
             <option value="client">Cliente A-Z</option>
+            <option value="client_desc">Cliente Z-A</option>
           </select>
           <div class="order-subtle-guides-group" aria-label="Guías de referencia">
             <button type="button" class="order-subtle-help-btn is-colors-guide" onclick="openNetworkColorsGuideModal()"
@@ -294,11 +365,11 @@
           <span class="step-badge">2</span>
           <span>Clasificación y Detalle</span>
         </div>
-        <div class="fi wo-category-field" id="wo-category-field" style="margin:0 0 10px">
+        <div class="fi wo-category-field" id="wo-category-field">
           <label id="wo-category-label">Categoría <b class="req-star">* Obligatorio</b></label>
           <select id="wo-category" required></select>
         </div>
-        <div class="fi" id="wo-detail-field" style="margin:0">
+        <div class="fi" id="wo-detail-field">
           <label id="wo-detail-label">Detalle específico <b class="req-star">* Obligatorio</b></label>
           <textarea id="wo-detail" rows="3"
             placeholder="Describe puntualmente lo que sucede, alcance, síntomas o referencia técnica..."></textarea>
@@ -811,9 +882,11 @@
   </div>
 
   <div class="nt" id="nt"></div>
-  <script src="assets/js/api.js?v=20261125-towns-upper-v1"></script>
-  <script src="assets/js/common.js?v=20261125-filter-zindex-v6"></script>
-  <script src="assets/js/ordenes.js?v=20261125-clean-copy-v7"></script>
+  <script src="assets/js/api.js?v=20261229-v69"></script>
+  <script src="assets/js/common.js?v=20261229-v69"></script>
+  <script src="assets/js/residenciales.js?v=20261229-v69"></script>
+  <script src="assets/js/ordenes.js?v=20261229-v69"></script>
+  <script src="assets/js/ordenes-modals.js?v=20261229-v69"></script>
 </body>
 
 </html>

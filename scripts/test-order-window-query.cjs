@@ -40,7 +40,7 @@ const fs = require('fs');
   });
   const main = calls.find(call => /SELECT w\.\*,z\.code AS zone_code/i.test(call.sql));
   if (!main) throw new Error('No se ejecuto la consulta de ordenes');
-  for (const expected of ['w.deleted_at IS NULL','lower(COALESCE(w.client_name','w.status IN (?)','w.priority IN (?)',"COALESCE(w.detail_kind,'physical')=?",'LIMIT ? OFFSET ?']) {
+  for (const expected of ['w.deleted_at IS NULL','lower(COALESCE(w.client_name','w.status IN (?)','w.priority IN (?)',"w.detail_kind = 'physical'",'LIMIT ? OFFSET ?']) {
     if (!main.sql.includes(expected)) throw new Error(`Falta filtro SQL: ${expected}`);
   }
   if (main.binds.at(-2) !== 20 || main.binds.at(-1) !== 20) throw new Error(`Paginacion incorrecta: ${main.binds.join(',')}`);

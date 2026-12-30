@@ -6,7 +6,7 @@ const vm = require('vm');
 console.log('--- TEST: Notification Filtering Navigation & Mark As Read Fixes ---');
 
 const baseDir = path.resolve(__dirname, '..');
-const ordenesJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const commonJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/common.js'), 'utf8');
 const relationalStoreJs = fs.readFileSync(path.join(baseDir, 'relational-store.js'), 'utf8');
 

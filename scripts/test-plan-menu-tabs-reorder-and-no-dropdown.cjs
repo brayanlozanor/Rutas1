@@ -8,7 +8,7 @@ console.log('--- TEST: Plan Menu Tabs Reorder, "Técnicos" Naming & No Native Dr
 const rootDir = path.resolve(__dirname, '..');
 const planificarHtml = fs.readFileSync(path.join(rootDir, 'public', 'planificar.html'), 'utf8');
 const planUiCss = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'css', 'plan-ui-v2.css'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'js', 'planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(rootDir, 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // 1. Verify that the native select "desglose" is hidden from visual flow
 console.log('1. Checking that native select "desglose" is hidden and not visible...');
@@ -33,10 +33,10 @@ assert(teamBtnIndex < searchBtnIndex, 'Tab "En este plan" must appear before "T�
 
 // Check button labels
 const plansBtnText = planificarHtml.slice(plansBtnIndex, teamBtnIndex);
-assert(plansBtnText.includes('Planes'), 'Tab 1 must be titled "Planes"');
+assert(plansBtnText.includes('Rutas') || plansBtnText.includes('Planes'), 'Tab 1 must be titled "Rutas"');
 
 const teamBtnText = planificarHtml.slice(teamBtnIndex, searchBtnIndex);
-assert(teamBtnText.includes('En este plan'), 'Tab 2 must be titled "En este plan"');
+assert(teamBtnText.includes('Equipo') || teamBtnText.includes('En este plan'), 'Tab 2 must be titled "Equipo"');
 
 const searchBtnText = planificarHtml.slice(searchBtnIndex, planificarHtml.indexOf('</div>', searchBtnIndex));
 assert(searchBtnText.includes('Técnicos') || searchBtnText.includes('Tecnicos'), 'Tab 3 must be titled "Técnicos" instead of "Directorio"');

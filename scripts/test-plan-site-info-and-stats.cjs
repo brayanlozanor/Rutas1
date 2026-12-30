@@ -5,7 +5,7 @@ const assert = require('assert');
 console.log('--- TEST: Plan Site Technical Material Info, Sidebar Stats & Transit Clean Info ---');
 
 const planJsPath = path.join(__dirname, '../public/assets/js/planificar.js');
-const planJs = fs.readFileSync(planJsPath, 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(planJsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // 1. Check renderActiveSiteInformation:
 // Details list and generic stop material assignment removed completely

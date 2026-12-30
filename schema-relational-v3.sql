@@ -1,6 +1,6 @@
 PRAGMA foreign_keys = ON;
 
--- Base relacional Rutas V3. app_data se conserva intacta durante la transición.
+-- Base relacional Rutas V4 (limpia, sin tablas obsoletas app_data / telmex_lines).
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS users (
   legacy_role TEXT,
   phone TEXT,
   color TEXT,
+  email TEXT,
+  ui_accent TEXT,
+  ui_font_scale TEXT,
   status TEXT NOT NULL DEFAULT 'activo',
   active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
   notes TEXT,
@@ -124,6 +127,7 @@ CREATE TABLE IF NOT EXISTS equipment_radios (
   FOREIGN KEY(equipment_id) REFERENCES equipment(id) ON DELETE CASCADE,
   UNIQUE(equipment_id, position)
 );
+CREATE INDEX IF NOT EXISTS idx_equipment_radios_equipment_position ON equipment_radios(equipment_id, position);
 CREATE TABLE IF NOT EXISTS nodes (
   id TEXT PRIMARY KEY,
   node_code TEXT NOT NULL,
@@ -170,6 +174,7 @@ CREATE TABLE IF NOT EXISTS work_orders (
     source_order_id TEXT,
     assigned_user_id TEXT,
     assigned_user_name TEXT,
+    unresolvable INTEGER NOT NULL DEFAULT 0,
     description TEXT,
   legacy_desc TEXT,
   client_name TEXT,
@@ -203,7 +208,12 @@ CREATE TABLE IF NOT EXISTS work_orders (
   FOREIGN KEY(updated_by) REFERENCES users(id),
   FOREIGN KEY(deleted_by) REFERENCES users(id)
 );
+CREATE TABLE IF NOT EXISTS residential_folios (
+  number INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_order_id TEXT NOT NULL UNIQUE
+);
 CREATE INDEX IF NOT EXISTS idx_work_orders_equipment ON work_orders(equipment_id);
+CREATE INDEX IF NOT EXISTS idx_work_orders_unresolvable ON work_orders(unresolvable);
 CREATE INDEX IF NOT EXISTS idx_work_orders_node ON work_orders(node_id);
 CREATE INDEX IF NOT EXISTS idx_work_orders_status ON work_orders(status);
 CREATE INDEX IF NOT EXISTS idx_work_orders_created_at ON work_orders(created_at);
@@ -241,12 +251,13 @@ CREATE TABLE IF NOT EXISTS work_order_reports (
   FOREIGN KEY(work_order_id) REFERENCES work_orders(id) ON DELETE CASCADE,
   FOREIGN KEY(completed_by) REFERENCES users(id)
 );
+CREATE INDEX IF NOT EXISTS idx_work_order_reports_order ON work_order_reports(work_order_id);
 CREATE TABLE IF NOT EXISTS work_order_evidence (
   id TEXT PRIMARY KEY,
   work_order_id TEXT NOT NULL,
   report_id TEXT,
   evidence_type TEXT NOT NULL,
-  storage_type TEXT NOT NULL DEFAULT 'legacy_app_data',
+  storage_type TEXT NOT NULL DEFAULT 'inline_data_url',
   storage_key TEXT NOT NULL,
   created_by TEXT,
   created_at TEXT,
@@ -254,6 +265,7 @@ CREATE TABLE IF NOT EXISTS work_order_evidence (
   FOREIGN KEY(report_id) REFERENCES work_order_reports(id) ON DELETE SET NULL,
   FOREIGN KEY(created_by) REFERENCES users(id)
 );
+CREATE INDEX IF NOT EXISTS idx_work_order_evidence_order_created ON work_order_evidence(work_order_id, created_at, id);
 CREATE TABLE IF NOT EXISTS materials (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -326,6 +338,7 @@ CREATE TABLE IF NOT EXISTS work_order_materials (
   FOREIGN KEY(work_order_id) REFERENCES work_orders(id) ON DELETE CASCADE,
   FOREIGN KEY(material_id) REFERENCES materials(id)
 );
+CREATE INDEX IF NOT EXISTS idx_work_order_materials_order ON work_order_materials(work_order_id, id);
 CREATE TABLE IF NOT EXISTS routes (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -458,3 +471,31 @@ CREATE TABLE IF NOT EXISTS migration_rejects (
   raw_json TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  order_id TEXT,
+  title TEXT,
+  message TEXT,
+  notif_type TEXT,
+  read_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS login_rate_limits (
+  rate_key TEXT PRIMARY KEY,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id);

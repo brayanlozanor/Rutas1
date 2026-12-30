@@ -4,7 +4,7 @@ const assert = require('assert');
 
 console.log('=== TEST: WhatsApp Photo Share, Weather Visibility & Plan Fluidity ===');
 
-const planJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planUiCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/plan-ui-v2.css'), 'utf8');
 const planHtml = fs.readFileSync(path.join(__dirname, '../public/planificar.html'), 'utf8');
 

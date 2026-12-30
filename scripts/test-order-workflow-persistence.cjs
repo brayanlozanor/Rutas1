@@ -16,7 +16,7 @@ const fs = require('fs');
           async all() {
             return {results:/PRAGMA table_info\(work_orders\)/i.test(sql) ? columns.map(name => ({name})) : []};
           },
-          async first() { return null; },
+          async first() { return /FROM users WHERE id\s*=/i.test(sql) ? { id: 'admin-1' } : null; },
           async run() {
             const expected = (sql.match(/\?/g) || []).length;
             if (expected !== call.binds.length) throw new Error(`SQL esperaba ${expected} valores y recibió ${call.binds.length}`);

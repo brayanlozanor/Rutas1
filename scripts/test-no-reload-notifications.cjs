@@ -7,7 +7,7 @@ console.log('Testing Real-Time Only Notifications & No Reload/Refresh Notificati
 const commonJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'common.js'), 'utf8').replace(/\r\n/g, '\n');
 const dashCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'css', 'technician-dashboard.css'), 'utf8').replace(/\r\n/g, '\n');
 const styleCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'css', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
-const planJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js'), 'utf8').replace(/\r\n/g, '\n');
+const planJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 
 // Test 1: Session warmup and cooldown variables exist in common.js
 assert(commonJs.includes('_netopsSessionStartedAt'), 'Must track session start timestamp');
@@ -24,7 +24,7 @@ console.log('✓ Test 2 Passed: First poll in session populates cache silently w
 // Test 3: Subsequent polls require orders to be fresh (happening right now <= 25s)
 assert(commonJs.includes('isHappeningNow') && commonJs.includes('Math.abs(now - orderTime) <= 25000'), 'Periodic pollers must verify the change happened within 25 seconds');
 assert(commonJs.includes('if (isHappeningNow && currentStatus === \'pendiente\')'), 'New order notification must require isHappeningNow');
-assert(commonJs.includes('if (isHappeningNow && !isOwnUpdater && prev.status !== currentStatus)'), 'Status change notification must require isHappeningNow');
+assert(commonJs.includes('if (isHappeningNow && !isOwnUpdater && prev.status !== currentStatus && isInvolvedPoll)'), 'Status change notification must require isHappeningNow');
 console.log('✓ Test 3 Passed: Periodic background pollers only notify changes happening right now in real time.');
 
 // Test 4: Priority reminder does not fire upon page reload or initial open

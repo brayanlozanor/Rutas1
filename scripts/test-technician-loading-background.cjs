@@ -52,7 +52,7 @@ console.log('✓ technician-dashboard.css styles verified for immediate mobile b
 
 // 3. Verify planificar.js early configuration and deduplication
 const jsPath = path.join(__dirname, '../public/assets/js/planificar.js');
-const jsContent = fs.readFileSync(jsPath, 'utf8');
+const jsContent = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(jsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 assert(jsContent.includes('try { configureTechnicianDashboard(); } catch (_) { }'), 'planificar.js should call configureTechnicianDashboard immediately in initPlanificarPage');
 assert(jsContent.includes('const toolbar = document.querySelector(\'.tech-calendar-toolbar\');'), 'planificar.js missing toolbar lookup');

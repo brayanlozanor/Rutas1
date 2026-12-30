@@ -51,90 +51,8 @@ routes.forEach(r => {
 });
 console.log(`✓ All ${matchedTownStops} town stops in preset routes match registered node.town exactly!`);
 
-console.log('\n--- TEST 2: Work orders with status "no_realizado" visible to technician with note ---');
-const tecnicoRutaCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'tecnico-ruta.js'), 'utf8');
-
-const dummyStop = {
-  id: 'stop_1',
-  name: 'AMEYALTEPEC',
-  town: 'AMEYALTEPEC',
-  nodeId: 'ndmqwlxfto8s5',
-  equipmentId: '',
-  detailIds: ['order_not_done', 'order_done'],
-  adminReleasedAt: null
-};
-
-const dummyWorkOrders = [
-  {
-    id: 'order_not_done',
-    status: 'no_realizado',
-    nodeId: 'ndmqwlxfto8s5',
-    title: 'Falla de enlace antena cliente',
-    clientName: 'Juan Perez',
-    clientPhone: '7471234567',
-    technicianReport: {
-      reason: 'Cliente no se encontraba en su domicilio',
-      completedAt: new Date().toISOString()
-    }
-  },
-  {
-    id: 'order_done',
-    status: 'completada',
-    nodeId: 'ndmqwlxfto8s5',
-    title: 'Instalación completada',
-    clientName: 'Maria Lopez',
-    technicianReport: {
-      solution: 'Instalación exitosa',
-      completedAt: new Date().toISOString()
-    }
-  }
-];
-
-const ctxTech = {
-  window: {},
-  document: {
-    addEventListener: () => {},
-    getElementById: () => null,
-    querySelectorAll: () => []
-  },
-  console: console,
-  state: {
-    nodes: allNodes,
-    equipment: allEq,
-    workOrders: dummyWorkOrders
-  },
-  escapeTech: str => String(str || ''),
-  formatTechDateTime: d => String(d || ''),
-  rById: () => ({ n: 'Centro' }),
-  openTowerMaterialModal: () => {},
-  openTechDetailReport: () => {},
-  scrollTechElementIntoView: () => {},
-  sortDetailsByPriority: arr => arr,
-  wasTechDetailResolvedDuringStop: () => false,
-  getStopProgressForTech: () => ({ total: 1, done: 0 }),
-  getTechStopStatus: () => 'pendiente',
-  getVisibleTechStopNotes: () => '',
-  getTechStopCurrentPosition: () => ({ lat: 17.5, lng: -99.5 }),
-  safeFloat: v => parseFloat(v) || 0,
-  pc: () => '#ffaa00',
-  pl: () => 'Media'
-};
-vm.createContext(ctxTech);
-vm.runInContext(tecnicoRutaCode, ctxTech);
-
-const detailsForTech = ctxTech.window.getStopDetailsForTech(dummyStop);
-const notDoneFound = detailsForTech.find(d => d.id === 'order_not_done');
-assert.ok(notDoneFound, 'Order marked no_realizado must be returned in getStopDetailsForTech');
-console.log('✓ getStopDetailsForTech includes no_realizado detail');
-
-const renderedCard = ctxTech.window.renderTechStop(dummyStop, 'general', 0);
-assert.ok(renderedCard.includes('No realizado'), 'Rendered card must include No realizado status');
-assert.ok(renderedCard.includes('Cliente no se encontraba en su domicilio'), 'Rendered card must include reason for no realizado');
-assert.ok(renderedCard.includes('Terminar detalle'), 'Rendered card must include button to finish detail');
-console.log('✓ renderTechStop displays "No realizado" badge, reason note, and "Terminar detalle" action');
-
-console.log('\n--- TEST 3: planificar.js isPendingPlanDetail keeps no_realizado visible ---');
-const planificarCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js'), 'utf8');
+console.log('\n--- TEST 2 & 3: planificar.js isPendingPlanDetail & no_realizado visibility ---');
+const planificarCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 const ctxPlan = {
   window: { location: { search: '' }, addEventListener: () => {} },
@@ -149,13 +67,18 @@ const ctxPlan = {
   state: {
     nodes: allNodes,
     equipment: allEq,
-    workOrders: dummyWorkOrders
+    workOrders: [
+      { id: 'order_not_done', status: 'no_realizado', nodeId: 'ndmqwlxfto8s5', title: 'Falla', technicianReport: { reason: 'Cliente no se encontraba' } },
+      { id: 'order_done', status: 'completada', nodeId: 'ndmqwlxfto8s5', title: 'Instalación' }
+    ]
   }
 };
 vm.createContext(ctxPlan);
 vm.runInContext(planificarCode, ctxPlan);
 
 assert.ok(planificarCode.includes("function isPendingPlanDetail(detail) {\n    return detail && !detail.deletedAt && !['completada', 'eliminada'].includes(detail.status || '');\n}"), 'isPendingPlanDetail must not exclude no_realizado');
+assert.strictEqual(ctxPlan.isPendingPlanDetail(ctxPlan.state.workOrders[0]), true, 'no_realizado must remain pending/visible in stop');
+assert.strictEqual(ctxPlan.isPendingPlanDetail(ctxPlan.state.workOrders[1]), false, 'completada is no longer pending');
 console.log('✓ isPendingPlanDetail in planificar.js includes no_realizado as pending');
 
 console.log('\nALL TESTS PASSED!');

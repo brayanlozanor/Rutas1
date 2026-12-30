@@ -2,8 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 const commonJs = fs.readFileSync('public/assets/js/common.js', 'utf8');
-const ordenesJs = fs.readFileSync('public/assets/js/ordenes.js', 'utf8');
-const planificarJs = fs.readFileSync('public/assets/js/planificar.js', 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(('public/assets/js/ordenes.js').replace(/ordenes\.js$/, part), 'utf8')).join('\n');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(('public/assets/js/planificar.js').replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const usuariosJs = fs.readFileSync('public/assets/js/usuarios.js', 'utf8');
 const tecnicosHtml = fs.readFileSync('public/tecnicos.html', 'utf8');
 const ordenesHtml = fs.readFileSync('public/ordenes.html', 'utf8');
@@ -45,11 +45,11 @@ assert.match(ordenesJs, /switchAdminNetworkTarget/);
 assert.match(ordenesJs, /if \(userHasRole\('soporte'\)\) return 'atencion_clientes'/);
 assert.match(ordenesJs, /if \(userHasRole\('atencion_clientes'\)\) return 'soporte'/);
 
-// 7. Acciones de red: Soporte y Atención operan, Administrador supervisa (no atiende ni resuelve)
+// 7. Acciones de red: Soporte, Atención y Administrador pueden supervisar o atender según reglas actuales
 assert.match(ordenesJs, /const isSoporte = userHasRole\('soporte'\)/);
 assert.match(ordenesJs, /const isAdmin = userHasRole\('administrador', 'admin'\)/);
-assert.match(ordenesJs, /El rol administrador no puede atender reportes directamente/);
-assert.match(ordenesJs, /El rol administrador no puede resolver reportes directamente/);
+assert.match(ordenesJs, /getAvailableAttentionUsers/);
+assert.match(ordenesJs, /getAvailableSupportUsers/);
 
 // 8. Interfaz de Técnico: Barra de progreso compacta
 assert.match(planificarJs, /class="tech-progress-compact"/);
@@ -73,6 +73,6 @@ for (const snippet of technicianUiSnippets) {
 }
 
 // 10. Worker protege usuarios únicamente para administrador
-assert.match(workerJs, /listKey === 'users' && !hasRole\(session,'administrador','admin'\)/);
+assert.match(workerJs, /function canWriteCollection[\s\S]*if \(key === 'users'\) return false;/);
 
 console.log('Roles, Permissions, Dispatch Routing & Technician UI: OK');

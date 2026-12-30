@@ -4,11 +4,10 @@ const vm = require('vm');
 const assert = require('assert');
 
 const root = path.resolve(__dirname, '..');
-const planificarJs = fs.readFileSync(path.join(root, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(root, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planificarHtml = fs.readFileSync(path.join(root, 'public/planificar.html'), 'utf8');
 const presetRoutesJs = fs.readFileSync(path.join(root, 'public/assets/js/preset-routes.js'), 'utf8');
 const rutasJs = fs.readFileSync(path.join(root, 'public/assets/js/rutas.js'), 'utf8');
-const tecnicoRutaJs = fs.readFileSync(path.join(root, 'public/assets/js/tecnico-ruta.js'), 'utf8');
 
 console.log('=== VERIFICATION SUITE: Planificar, Técnico y Rutas (6 tareas) ===\n');
 
@@ -207,6 +206,7 @@ const sandbox = {
   getDetailFolio: d => d.folio || d.id,
   getWorkOrderRequestedText: d => d.title || '',
   getPlanDetailCategory: () => 'general',
+  isNonRealDetailCategory: c => String(c || '').trim().toLowerCase() === 'antena_inalambrica_proposito',
   planCategoryLabel: () => 'General',
   renderDetailLocation: () => '',
   getDetailLocationInfo: () => ({ hasLocation: false }),
@@ -336,30 +336,7 @@ vm.runInContext(planificarJs, sandbox);
   const rutasCoords = rutasCtx.ensureRouteCoordsStartAtWiFiMex([{ name: 'Iguala', lat: 18.34, lng: -99.54 }]);
   assert.strictEqual(rutasCoords.length, 2, 'rutas.js must prepend WiFi-Mex origin');
   assert.strictEqual(rutasCoords[0].lat, 17.5322, 'rutas.js must use real WiFi-Mex coordinates');
-
-  // Test tecnico-ruta.js WiFi-Mex origin + dated no_realizado badge
-  const techCtx = {
-    window: {},
-    document: { getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {}, body: makeEl() },
-    localStorage: makeStorage(),
-    sessionStorage: makeStorage(),
-    navigator: { onLine: true },
-    state: { equipment: [{ id: 'eq-w2', name: 'WIFI MEX', lat: 17.5333, lng: -99.4966 }], nodes: [], workOrders: [] },
-    safeFloat: v => { const n = parseFloat(v); return Number.isFinite(n) ? n : NaN; },
-    escapeTech: s => String(s || ''),
-    formatTechDateTime: s => String(s || ''),
-    rById: () => ({ n: 'Centro' }),
-    sortDetailsByPriority: a => a,
-    pc: () => '#f59e0b',
-    pl: () => 'Media'
-  };
-  vm.createContext(techCtx);
-  vm.runInContext(tecnicoRutaJs, techCtx);
-  const techRouted = techCtx.window.ensureTechStopsStartAtWiFiMex([{ id: 's1', name: 'AMEYALTEPEC', lat: 17.95, lng: -99.55 }]);
-  assert.strictEqual(techRouted[0].lat, 17.5333, 'tecnico-ruta.js must prepend real WiFi-Mex origin');
-  const techBadge = techCtx.window.formatTechNoRealizadoBadge(oldNoDone);
-  assert.ok(techBadge.startsWith('No realizado · ') && techBadge.includes('2026'), `tecnico-ruta.js badge must include date, got "${techBadge}"`);
-  console.log('✓ Task 4 passed (WiFi-Mex real-coordinate origin verified in planificar.js, preset-routes.js, rutas.js, tecnico-ruta.js).');
+  console.log('✓ Task 4 passed (WiFi-Mex real-coordinate origin verified in planificar.js, preset-routes.js, rutas.js).');
 
   // ---- TASK 5: Clean technician summary ----
   console.log('5. Testing Task 5 (Clean technician self-progress summary)...');

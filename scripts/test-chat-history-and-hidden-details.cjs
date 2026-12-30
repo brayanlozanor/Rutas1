@@ -4,7 +4,7 @@ const path = require('path');
 
 console.log('Testing Chat Attached History, System Event Highlights & Concealed Full Details Accordion...');
 
-const ordenesJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordersCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/orders-design-v2.css'), 'utf8');
 
 // 1. Check openOrderTechnicianReport structure for network orders

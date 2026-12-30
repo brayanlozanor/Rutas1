@@ -19,9 +19,22 @@
     {
       "binding": "DB",
       "database_name": "netops-db",
-      "database_id": "233e0a4f-79b7-4268-a280-61d670b1624c"
+      "database_id": "233e0a4f-79b7-4268-a280-61d670b1624c",
+      "migrations_dir": "migrations"
     }
   ],
+  "vars": {
+    "SKIP_RUNTIME_DDL": "1"
+  },
+  // Para almacenar evidencias en R2 en lugar de blobs inline en D1:
+  // 1) Ejecuta: npx wrangler r2 bucket create netops-evidence
+  // 2) Descomenta el bloque siguiente y despliega:
+  // "r2_buckets": [
+  //   {
+  //     "binding": "EVIDENCE_BUCKET",
+  //     "bucket_name": "netops-evidence"
+  //   }
+  // ],
   "compatibility_flags": [
     "nodejs_compat"
   ]

@@ -20,7 +20,7 @@ const cssPath1 = path.join(__dirname, '..', 'public', 'assets', 'css', 'orders-d
 const cssPath2 = path.join(__dirname, '..', 'public', 'assets', 'css', 'detail-view-toggle.css');
 
 const htmlContent = fs.readFileSync(htmlPath, 'utf8').replace(/\r\n/g, '\n');
-const ordenesJs = fs.readFileSync(ordenesJsPath, 'utf8').replace(/\r\n/g, '\n');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync(ordenesJsPath.replace(/ordenes\.js$/, part), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const css1 = fs.readFileSync(cssPath1, 'utf8').replace(/\r\n/g, '\n');
 const css2 = fs.readFileSync(cssPath2, 'utf8').replace(/\r\n/g, '\n');
 

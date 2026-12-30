@@ -5,7 +5,7 @@ const assert = require('assert');
 console.log('--- TEST: Order Row Colors in Mis Detalles & Color Guide Parity ---');
 
 const ordenesHtml = fs.readFileSync(path.join(__dirname, '../public/ordenes.html'), 'utf8');
-const ordenesJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordersDesignCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/orders-design-v2.css'), 'utf8');
 
 // 1. Check JS row class construction

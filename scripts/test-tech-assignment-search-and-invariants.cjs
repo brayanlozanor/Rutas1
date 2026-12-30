@@ -4,7 +4,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const planificarHtml = fs.readFileSync(path.join(root, 'public/planificar.html'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(root, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(root, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const planUiCss = fs.readFileSync(path.join(root, 'public/assets/css/plan-ui-v2.css'), 'utf8');
 
 console.log('--- TEST: Technician-to-Plan Invariants (1 tech -> 1 plan, 1 plan -> N techs) & Search UI ---');

@@ -8,22 +8,21 @@ console.log('--- TEST: Technician Recommended Routes & Preset Route Add Confirma
 const baseDir = path.resolve(__dirname, '..');
 const presetRoutesJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/preset-routes.js'), 'utf8');
 const presetRoutesCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/preset-routes.css'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const ordersDesignCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/orders-design-v2.css'), 'utf8');
 const detailToggleCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/detail-view-toggle.css'), 'utf8');
 
-// 1. Mobile technician bottom navigation check
+// 1. Mobile technician bottom navigation check (Detalles | Ruta | Agregar)
 console.log('1. Checking technician mobile bottom navigation...');
-assert(planificarJs.includes('openTechnicianRecommendedRoutes()'), 'Technician bottom nav must have openTechnicianRecommendedRoutes()');
-assert(planificarJs.includes('Recomendadas</button>'), 'Technician bottom nav must have "Recomendadas" button');
+assert(planificarJs.includes('function openTechnicianRecommendedRoutes('), 'planificar.js must preserve openTechnicianRecommendedRoutes()');
+assert(planificarJs.includes('openTechnicianDetails()') && planificarJs.includes('openTechnicianRouteMap()') && planificarJs.includes('openTechnicianAddMenu()'), 'Technician bottom nav must expose Detalles, Ruta and Agregar');
 
-// Validate 0 emojis in technician bottom navigation and no add menu in bottom nav
+// Validate 0 emojis in technician bottom navigation
 const navMatch = planificarJs.match(/tech-bottom-nav[\s\S]*?<\/nav>/)?.[0] || '';
 assert(navMatch, 'tech-bottom-nav markup must exist');
-assert(!navMatch.includes('openTechnicianAddMenu()'), 'Technician bottom nav must NOT have openTechnicianAddMenu()');
 const emojiPattern = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 assert.strictEqual(emojiPattern.test(navMatch), false, 'Technician bottom nav must contain 0 emojis');
-console.log('✓ Item 1 Passed: Technician bottom navigation has "Recomendadas" button with 0 emojis.');
+console.log('✓ Item 1 Passed: Technician bottom navigation has 3 clean buttons with 0 emojis.');
 
 // 2. Preset Routes Catalog actions removed for technicians
 console.log('2. Checking preset routes catalog behavior for technicians...');
@@ -159,13 +158,13 @@ continuitySandbox.checkPlanContinuityRecommendations();
 assert.strictEqual(bannerDisplay, 'none', 'Banner must be hidden for technicians');
 assert.strictEqual(bannerHtml, '', 'Banner HTML must be empty for technicians');
 
-// Run as admin
+// Run as admin (module disabled per command-bar cleanup so banner stays hidden)
 continuitySandbox.userHasRole = (...roles) => roles.includes('administrador') || roles.includes('soporte');
 continuitySandbox.isTechnicianPlanView = () => false;
 continuitySandbox.checkPlanContinuityRecommendations();
-assert.strictEqual(bannerDisplay, 'flex', 'Banner must be visible for admin/soporte');
-assert(bannerHtml.includes('Recomendación de continuidad'), 'Banner must display recommendation for admin/soporte');
-console.log('✓ Item 6 Passed: Continuity banner strictly restricted to soporte & admin.');
+assert.strictEqual(bannerDisplay, 'none', 'Continuity banner remains hidden while module is disabled');
+assert.strictEqual(bannerHtml, '', 'Banner HTML stays clean when disabled');
+console.log('✓ Item 6 Passed: Continuity guards enforced and banner safely disabled.');
 
 // 7. Continuity confirm modal, deduplication and automatic banner dismissal
 console.log('7. Checking continuity confirm modal, deduplication and banner dismissal...');
@@ -309,10 +308,11 @@ sandbox.attachPresetRouteToPlan('custom_route_test_1', true, true, {
 
 assert(planCreated, 'Plan must be created and selected');
 assert.strictEqual(planCreated.name, 'Mi Ruta Personalizada Renombrada', 'Plan name must reflect custom quick configuration name');
-assert.deepStrictEqual(planCreated.assignedTechIds, ['tech-1', 'tech-2'], 'Plan must assign selected technicians');
+assert.deepStrictEqual(Array.from(planCreated.assignedTechIds), ['tech-1', 'tech-2'], 'Plan must assign selected technicians');
 assert.strictEqual(planCreated.assignedTechId, 'tech-1', 'First selected tech must be primary assignedTechId');
-assert.strictEqual(planCreated.stops[0].name, 'Tixtla Centro', 'First stop must reflect edited stop name');
-assert.strictEqual(planCreated.stops[1].name, 'Chilapa de Alvarez', 'Second stop must reflect edited stop name');
+assert.strictEqual(planCreated.stops[0].name, 'WiFi-Mex', 'First stop must preserve WiFi-Mex origin');
+assert.strictEqual(planCreated.stops[1].name, 'Tixtla Centro', 'Second stop must reflect edited stop name');
+assert.strictEqual(planCreated.stops[2].name, 'Chilapa de Alvarez', 'Third stop must reflect edited stop name');
 
 // Check that tech-1 was unassigned from old plan to respect 1-plan-per-tech invariant
 const oldPlan = sandbox.state.weekPlan.__shared_plan__._generalPlans.find(p => p.id === 'gp_old');

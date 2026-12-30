@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
   <title>WiFiMex &middot; Acceso</title>
-  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20260724">
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800;900&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=20260902-evidence-viewer-v1">
-  <link rel="stylesheet" href="assets/css/sidebar-compact.css?v=20260823-login-exclusion-v15">
-  <link rel="stylesheet" href="assets/css/login-redesign.css?v=20260823-mobile-fit-v4">
-</head>
+  <link rel="icon" type="image/svg+xml" href="assets/brand/wifimex-network-mark.svg?v=20261229-v69">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css?v=20261229-v69">
+  <link rel="stylesheet" href="assets/css/login-redesign.css?v=20261229-v69">
+  </head>
 <body class="login-page">
   <main class="login-shell">
     <section class="login-card login-modern">
@@ -46,7 +47,10 @@
               <button type="button" class="password-eye-btn" onclick="togglePassword(this)" aria-label="Mostrar contrase&ntilde;a" title="Mostrar contrase&ntilde;a"><span class="eye-icon" aria-hidden="true"></span></button>
             </div>
           </div>
-          <div class="login-options"><label><input type="checkbox" checked> Recordarme en este dispositivo</label></div>
+          <div class="login-options" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label><input id="remember-me" type="checkbox" checked> Recordarme en este dispositivo</label>
+            <button type="button" onclick="openPasswordResetModal()" style="background:none;border:0;padding:0;color:#0b6ef3;font-weight:700;font-size:12px;cursor:pointer;text-decoration:underline;">¿Olvidaste tu contraseña?</button>
+          </div>
           <button class="btn bc bfu login-submit" type="submit"><span>Entrar</span><span aria-hidden="true">&rarr;</span></button>
         </form>
 
@@ -56,9 +60,33 @@
     </section>
   </main>
 
+  <div class="mo" id="pw-reset-mo">
+    <div class="md modal-modern" style="max-width:440px;">
+      <div class="modal-head">
+        <div>
+          <h2 style="margin:0 0 4px;">Restablecer contraseña</h2>
+          <p style="margin:0;color:#64748b;font-size:12.5px;">Envía un aviso al Administrador para que genere una nueva clave.</p>
+        </div>
+        <button type="button" class="btn bgh" onclick="CM('pw-reset-mo')">Cerrar</button>
+      </div>
+      <div class="fi" style="margin-top:12px;">
+        <label for="pw-reset-username">Usuario *</label>
+        <input id="pw-reset-username" placeholder="Ej. tecnico01">
+      </div>
+      <div class="fi" style="margin-top:10px;">
+        <label for="pw-reset-note">Motivo / contacto <span class="optional-label">Opcional</span></label>
+        <input id="pw-reset-note" placeholder="Ej. No recuerdo mi clave, tel...">
+      </div>
+      <div class="card-actions" style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn bgh" onclick="CM('pw-reset-mo')">Cancelar</button>
+        <button type="button" class="btn bc" onclick="submitPasswordResetRequest()">Enviar solicitud</button>
+      </div>
+    </div>
+  </div>
+
   <div class="nt" id="nt"></div>
-<script src="assets/js/api.js?v=20260831-global-loading-map-height-v10"></script>
-  <script src="assets/js/common.js?v=20261106-grouped-notifications-v3"></script>
-  <script src="assets/js/login.js?v=20260902-dashboard-home-v1"></script>
+<script src="assets/js/api.js?v=20261229-v69"></script>
+  <script src="assets/js/common.js?v=20261229-v69"></script>
+  <script src="assets/js/login.js?v=20261229-v69"></script>
 </body>
 </html>

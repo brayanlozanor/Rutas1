@@ -13,7 +13,7 @@ const fs = require('fs');
         return {
           bind(...binds) { call.binds=binds; return this; },
           async all() {
-            if (/SELECT id,category FROM work_orders/i.test(sql)) {
+            if (/SELECT id,category(?:,detail_kind)? FROM work_orders/i.test(sql)) {
               return {results:[{id:'womsrpmist9b1',category:'otro'},{id:'wo-otro',category:'otro'}]};
             }
             if (/SELECT w\.\*,z\.code AS zone_code/i.test(sql)) {

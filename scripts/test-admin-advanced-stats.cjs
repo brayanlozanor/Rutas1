@@ -6,18 +6,18 @@ const vm = require('vm');
 console.log('--- TEST: Advanced Admin Statistical Summary (Areas, Charts & Individual Performance) ---');
 
 const baseDir = path.resolve(__dirname, '..');
-const ordenesJs = fs.readFileSync(path.join(baseDir, 'public/assets/js/ordenes.js'), 'utf8');
+const ordenesJs = ["ordenes.js","ordenes-modals.js"].map(part => fs.readFileSync((path.join(baseDir, 'public/assets/js/ordenes.js')).replace(/ordenes\.js$/, part), 'utf8')).join('\n');
 const ordenesHtml = fs.readFileSync(path.join(baseDir, 'public/ordenes.html'), 'utf8');
 const toggleCss = fs.readFileSync(path.join(baseDir, 'public/assets/css/detail-view-toggle.css'), 'utf8');
 const relationalStoreJs = fs.readFileSync(path.join(baseDir, 'relational-store.js'), 'utf8');
 
 // 1. Verify HTML & CSS structure
-assert(ordenesHtml.includes('Resumen Estadístico Avanzado de Red'), 'ordenes.html must have updated modal title');
+assert(ordenesHtml.includes('Resumen Estadístico de Red'), 'ordenes.html must have updated modal title');
 assert(toggleCss.includes('.admin-stats-areas-grid'), 'detail-view-toggle.css must style .admin-stats-areas-grid');
 assert(toggleCss.includes('.admin-stats-donut-svg'), 'detail-view-toggle.css must style .admin-stats-donut-svg');
 assert(toggleCss.includes('.admin-stats-timeline-svg'), 'detail-view-toggle.css must style .admin-stats-timeline-svg');
 assert(toggleCss.includes('.admin-stats-profiles-grid'), 'detail-view-toggle.css must style .admin-stats-profiles-grid');
-assert(relationalStoreJs.includes("page?.adminStats === '1' ? 2000 : 100"), 'relational-store.js must support extended limit for adminStats');
+assert(relationalStoreJs.includes("page?.adminStats === '1'") && relationalStoreJs.includes('2000 :'), 'relational-store.js must support extended limit for adminStats');
 console.log('✓ Item 1 Passed: HTML, CSS, and backend store support the advanced statistical dashboard.');
 
 // 2. Execute openAdminNetworkStatsModal in VM sandbox with realistic dataset

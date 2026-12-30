@@ -4,7 +4,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const planificarHtml = fs.readFileSync(path.join(root, 'public/planificar.html'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(root, 'public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(root, 'public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const presetRoutesJs = fs.readFileSync(path.join(root, 'public/assets/js/preset-routes.js'), 'utf8');
 const presetRoutesCss = fs.readFileSync(path.join(root, 'public/assets/css/preset-routes.css'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -34,8 +34,8 @@ console.log('3. Checking simple plan selection and technician assignment...');
 assert(planificarJs.includes('function syncPlanAssignedMetadata(plan, selectedIds)'), 'syncPlanAssignedMetadata helper must exist');
 assert(planificarJs.includes('async function toggleTechInCurrentPlan(techId)'), 'toggleTechInCurrentPlan must exist for 1-click multi-tech assignment');
 assert(planificarJs.includes('window.toggleTechInCurrentPlan = toggleTechInCurrentPlan;'), 'toggleTechInCurrentPlan must be exposed on window');
-assert(planificarJs.includes('if (isPlanReadOnly() && selectedTechId && selectedTechId !== SHARED_PLAN_ID)'), 'getSelectedGeneralPlan must not filter out plans for admin/soporte');
-assert(planificarJs.includes('const selectablePlans = getGeneralPlans();'), 'initPlanSelectors must list all general plans in #general-plan-select');
+assert(planificarJs.includes('if (!isTechnicianPlanView()) {'), 'getSelectedGeneralPlan must not filter out plans for admin/soporte');
+assert(planificarJs.includes('const visibleGeneralPlans = getVisibleGeneralPlansForRole();'), 'initPlanSelectors must obtain visible general plans cleanly');
 console.log('✓ 3. Simple plan selection and 1-or-multi technician assignment verified.');
 
 console.log('\n=== ALL SIDEBAR, PRESET ROUTES & SIMPLE PLAN ASSIGNMENT TESTS PASSED! ===');

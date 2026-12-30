@@ -5,7 +5,7 @@ const path = require('path');
 console.log('--- TEST: Dual Loading Overlay & Zero-Friction Technician Experience ---');
 
 const apiJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/api.js'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(__dirname, '../public/assets/js/planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '../public/assets/js/planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 const styleCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/style.css'), 'utf8');
 const techCss = fs.readFileSync(path.join(__dirname, '../public/assets/css/technician-dashboard.css'), 'utf8');
 
@@ -39,7 +39,7 @@ console.log('✓ 3. technician-dashboard.css garantiza carga centrada inicial, p
 console.log('4. Verificando prevención de congelamientos en planificar.js...');
 assert(planificarJs.includes('_scheduleDebouncedRenderPlanDays'), 'planificar.js must debounce renderPlanDays on background detail fetches');
 assert(planificarJs.includes('safetyHideTimer'), 'initPlanificarPage must have a safety timeout for hideLoading');
-assert(planificarJs.includes('maxLegAttempts = Math.min(routedPoints.length - 1, 6)'), 'fetchRoadRoute must cap per-leg routing calls to avoid freeze');
+assert(planificarJs.includes('const legCount = routedPoints.length - 1;') && planificarJs.includes('const maxLegAttempts = Math.min(legCount, 6);'), 'fetchRoadRoute must cap per-leg routing calls to avoid freeze');
 assert(planificarJs.includes('navigator.share({') && planificarJs.includes('files: [file]'), 'WhatsApp sharing on mobile must share image file directly without text');
 console.log('✓ 4. planificar.js cuenta con debouncing, límites de OSRM, timeout de seguridad y WhatsApp fluido.');
 

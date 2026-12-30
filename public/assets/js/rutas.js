@@ -98,27 +98,25 @@
         return `
           <div class="card">
             <div class="ch">
-              <div class="ci" style="background:rgba(9,132,227,0.1)">🚗</div>
-              <div style="flex:1">
-                <div class="ct2" style="font-size:14px">${r.n}</div>
+              <div class="ci" style="background:var(--accent-soft,rgba(9,132,227,0.1));color:var(--accent,#0b6ef3)"><svg class="ui-svg-icon" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/></svg></div>
+              <div style="flex:1;min-width:0;">
+                <div class="ct2" style="font-size:14px">${escapeHtml(r.n)}</div>
               </div>
             </div>
-            <div class="cs" style="margin-top:6px; line-height:1.4">📍 ${pueblos}</div>
+            <div class="cs" style="margin-top:6px; line-height:1.45">${escapeHtml(pueblos)}</div>
             <div style="display:flex; gap:6px; margin-top:12px">
-              <button class="btn bsm bc" onclick="irARuta('${r.id}')">🗺️ Ver en Mapa</button>
-              <button class="btn bsm br" onclick="delRuta('${r.id}')">✕ Eliminar</button>
+              <button class="btn bsm bc" onclick="irARuta('${escapeHtml(r.id)}')"><svg class="ui-svg-icon" viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/></svg> Ver en Mapa</button>
+              <button class="btn bsm br" onclick="delRuta('${escapeHtml(r.id)}')"><svg class="ui-svg-icon" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg> Eliminar</button>
             </div>
           </div>`;
       }).join('');
 
-      document.getElementById('rr-grid').innerHTML = html || `
-        <div class="emp">
-          <div class="ei">🚗</div>
-          <div class="et">No hay rutas guardadas todavía.<br>Sube un CSV o crea una manual.</div>
-        </div>`;
+      document.getElementById('rr-grid').innerHTML = html || (typeof renderEmptyState === 'function'
+        ? renderEmptyState({ title: 'No hay rutas guardadas todavía', message: 'Sube un archivo CSV o crea una ruta manual para usarla en campo.', actionLabel: '+ Crear ruta manual', actionOnclick: 'abrirModalRuta()' })
+        : `<div class="netops-empty-state"><strong>No hay rutas guardadas todavía</strong><p>Sube un CSV o crea una ruta manual.</p></div>`);
       const totalPages=Math.max(1,Math.ceil(total/routePageSize));
       const offset=Number(meta.offset)||0;
-      document.getElementById('rr-grid').insertAdjacentHTML('beforeend',`<footer class="inventory-pagination"><button onclick="changeRoutePage(${routeCurrentPage-1})" ${routeCurrentPage===1?'disabled':''}>â€¹</button><span>${total?offset+1:0}-${Math.min(offset+list.length,total)} de ${total}</span><button onclick="changeRoutePage(${routeCurrentPage+1})" ${routeCurrentPage>=totalPages?'disabled':''}>â€º</button></footer>`);
+      document.getElementById('rr-grid').insertAdjacentHTML('beforeend',`<footer class="inventory-pagination"><button onclick="changeRoutePage(${routeCurrentPage-1})" ${routeCurrentPage===1?'disabled':''}>&lsaquo;</button><span>${total?offset+1:0}-${Math.min(offset+list.length,total)} de ${total}</span><button onclick="changeRoutePage(${routeCurrentPage+1})" ${routeCurrentPage>=totalPages?'disabled':''}>&rsaquo;</button></footer>`);
     }
 
     // Crear ruta desde texto manual
@@ -241,13 +239,15 @@
     }
 
     function irARuta(id) {
-      // Redirige al mapa y muestra la ruta
-      localStorage.setItem('selectedRouteId', id);
-      window.location.href = 'mapa.html';
+      if (!id) return;
+      try { localStorage.setItem('selectedRouteId', String(id)); } catch (_) {}
+      window.location.href = `mapa.html?routeId=${encodeURIComponent(String(id))}`;
     }
 
-    // Renderizar selector de rutas (útil para mapa)
-    function renderRutaSelect() {
-      // Se puede llamar desde mapa.js
-      console.log("Selector de rutas actualizado");
+    function renderRutaSelect(selectedId = '') {
+      const routes = (Array.isArray(state?.routes) ? state.routes : []).filter(r => r && !r.deletedAt);
+      const escape = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
+      return '<option value="">Sin ruta seleccionada</option>' + routes
+        .map(r => `<option value="${escape(r.id)}" ${String(r.id) === String(selectedId) ? 'selected' : ''}>${escape(r.n || r.name || r.id)} (${Array.isArray(r.coords) ? r.coords.length : 0} pts)</option>`)
+        .join('');
     }

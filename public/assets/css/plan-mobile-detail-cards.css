@@ -1,0 +1,286 @@
+﻿@media (max-width: 600px) {
+  .planificar-page .plan-stop-details-panel,
+  .planificar-page .stop-resolved-panel {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 8px !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-group,
+  .planificar-page .stop-resolved-panel {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-rows: max-content !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row.pending-summary,
+  .planificar-page .stop-resolved-panel > .plan-detail-row.completed-summary {
+    position: relative !important;
+    display: flex !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 9px !important;
+    padding: 12px 10px 12px 42px !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row:before,
+  .planificar-page .stop-resolved-panel > .plan-detail-row:before {
+    top: 11px !important;
+    left: 10px !important;
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-main,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-main {
+    display: flex !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    padding: 0 !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .detail-status-line,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .detail-status-line {
+    display: flex !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 5px !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .detail-client-line,
+  .planificar-page .plan-stop-details-panel .plan-detail-row .detail-title-line,
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-main > small,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .detail-client-line,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .detail-title-line,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-main > small {
+    display: block !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .tech-detail-location-badge,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .tech-detail-location-badge {
+    display: inline-flex !important;
+    box-sizing: border-box !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    margin: 0 !important;
+    padding: 7px 9px !important;
+    font-size: 10px !important;
+    line-height: 1.3 !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .order-location-muted,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .order-location-muted {
+    min-width: 0 !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-actions,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-actions {
+    position: static !important;
+    display: grid !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: 0 0 auto !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: stretch !important;
+    gap: 7px !important;
+    margin: 0 !important;
+    padding-top: 8px !important;
+    border-top: 1px solid #f1e5d3 !important;
+    transform: none !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-actions .btn,
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-call-btn,
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-whatsapp-btn,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-actions .btn,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-actions .tech-call-btn,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-actions .tech-whatsapp-btn {
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 42px !important;
+    flex: none !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 7px 8px !important;
+    border-radius: 9px !important;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    text-align: center !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-whatsapp-btn,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-actions .tech-whatsapp-btn {
+    border: 1px solid #a7f3d0 !important;
+    background: #ecfdf5 !important;
+    color: #047857 !important;
+    font-weight: 800 !important;
+    text-decoration: none !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-detail-incomplete,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-actions .tech-detail-incomplete {
+    grid-column: 1 / -1 !important;
+  }
+
+  .planificar-page .plan-stop-details-panel .plan-detail-row .plan-detail-actions .plan-detail-open,
+  .planificar-page .stop-resolved-panel > .plan-detail-row .plan-detail-actions .plan-detail-open {
+    padding: 0 !important;
+  }
+}
+@media (max-width: 600px) {
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions {
+    position: static !important;
+    display: grid !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
+    gap: 7px !important;
+    margin: 0 !important;
+    padding-top: 8px !important;
+    transform: none !important;
+  }
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row.pending-summary .plan-detail-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .btn,
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-call-btn,
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-whatsapp-btn {
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 42px !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 7px 5px !important;
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+  }
+
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .plan-detail-open {
+    min-width: 0 !important;
+    width: 100% !important;
+    grid-column: auto !important;
+  }
+
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-detail-incomplete {
+    grid-column: 1 / -1 !important;
+  }
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-contact-actions {
+    display: grid !important;
+    grid-column: 1 / -1 !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+    min-width: 0 !important;
+  }
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-detail-finish,
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-detail-incomplete {
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 42px !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 7px 5px !important;
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+  }
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-detail-finish {
+    grid-column: 1 !important;
+  }
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-detail-incomplete {
+    grid-column: 2 !important;
+  }
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-contact-actions .tech-call-btn,
+  html[data-role="tecnico"] body.plan-technician-view .plan-stop-details-panel .plan-detail-row .plan-detail-actions .tech-contact-actions .tech-whatsapp-btn {
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 42px !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 7px 4px !important;
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+    white-space: nowrap !important;
+  }
+}
+.tech-residential-completion-fields{margin:12px 0;padding:14px;border:1px solid #c7d9ee;border-radius:14px;background:#f4f9ff}
+.tech-res-install-validation{margin:10px 0;padding:11px 13px;border:1px solid #fca5a5;border-radius:11px;background:#fff1f2;color:#9f1239;font-size:12px;font-weight:800;line-height:1.45}
+.tech-res-install-validation[hidden]{display:none!important}
+.tech-residential-completion-fields .is-invalid-input{border-color:#ef4444!important;box-shadow:0 0 0 3px rgba(239,68,68,.12)!important}
+.tech-completion-modal .is-invalid-input{border-color:#ef4444!important;box-shadow:0 0 0 3px rgba(239,68,68,.12)!important}
+.tech-res-install-photo-grid>.tech-res-photo-invalid{border-color:#ef4444!important;background:#fff1f2!important;box-shadow:0 0 0 2px rgba(239,68,68,.1)!important}
+.tech-residential-completion-fields h3{margin:0 0 12px;color:#153456;font-size:15px;font-weight:900}
+.tech-residential-completion-fields .row2{margin:0 0 10px}
+.tech-res-install-photo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tech-res-install-photo-grid>.fi{min-width:0;padding:10px;border:1px solid #dce7f3;border-radius:11px;background:#fff}
+.tech-res-install-upload{display:inline-flex!important;width:100%!important;min-width:0!important;min-height:46px!important;align-items:center!important;justify-content:center!important;gap:7px!important;margin:7px 0 0!important;padding:9px 8px!important;border:1px solid #d7e3f2!important;border-radius:12px!important;font-size:12px!important;font-weight:900!important;line-height:1.1!important;text-align:center!important;text-transform:uppercase!important;letter-spacing:.035em!important;opacity:1!important;cursor:pointer!important;transition:transform .15s ease,box-shadow .15s ease!important}
+body.plan-technician-view .tech-res-install-upload:active{transform:scale(.98)!important}
+body.plan-technician-view .tech-res-install-upload:has(input[capture]){border-color:#0874e8!important;background:linear-gradient(135deg,#0874e8,#1595f5)!important;color:#fff!important;box-shadow:0 5px 13px rgba(8,116,232,.2)!important}
+body.plan-technician-view .tech-res-install-upload:has(input[multiple]){border-color:#d7e3f2!important;background:#f5f9ff!important;color:#245078!important}
+body.plan-technician-view .tech-res-install-upload:has(input[capture])::before{content:'📷';font-size:16px}
+body.plan-technician-view .tech-res-install-upload:has(input[multiple])::before{content:'▧';font-size:17px;color:#0874e8}
+.tech-res-install-preview{display:flex;min-height:25px;flex-wrap:wrap;align-items:center;gap:7px;margin-top:7px;color:#64748b;font-size:10px}
+.tech-res-install-photo{position:relative;width:76px;height:68px;overflow:hidden;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc}
+.tech-res-install-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.tech-res-install-photo button{position:absolute;top:3px;right:3px;display:grid;width:22px;height:22px;place-items:center;border:0;border-radius:50%;background:#dc2626;color:#fff;font-size:16px;font-weight:900}
+.tech-residential-summary{display:grid;gap:5px}
+.tech-residential-summary strong{display:block}
+@media(max-width:600px){
+  .tech-residential-completion-fields{padding:10px}
+  .tech-residential-completion-fields .row2,.tech-res-install-photo-grid{grid-template-columns:minmax(0,1fr)!important}
+  .tech-res-install-photo-grid>.fi{padding:9px}
+  body.plan-technician-view .tech-res-install-photo-grid .tech-evidence-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin-top:8px!important}
+}

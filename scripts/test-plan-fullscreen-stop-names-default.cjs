@@ -4,7 +4,7 @@ const assert = require('assert');
 
 console.log('=== TEST: Plan Fullscreen Map Default Stop Names Visibility ===');
 
-const planificarCode = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js'), 'utf8');
+const planificarCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(__dirname, '..', 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // 1. Check openPlanFullscreenMap initializes planFullscreenStopNamesVisible to true
 assert.ok(planificarCode.includes('planFullscreenStopNamesVisible = true;'), 'openPlanFullscreenMap must set planFullscreenStopNamesVisible = true');

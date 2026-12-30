@@ -7,12 +7,13 @@ let historyLoadSequence = 0;
 function historyRemoteParams() {
   const date=document.getElementById('history-date')?.value||historyDateKey();
   const start=new Date(`${date}T00:00:00`); const end=new Date(start); end.setDate(end.getDate()+1);
-  return {windowed:'1',offset:(historyPage-1)*historyPageSize,limit:historyPageSize,q:document.getElementById('history-search')?.value.trim()||'',user:document.getElementById('history-user')?.value||'',action:document.getElementById('history-action')?.value||'',from:start.toISOString(),to:end.toISOString()};
+  const wideClientFilter = isAttentionHistoryView() || isTechnicianHistoryView();
+  return {windowed:'1',offset:wideClientFilter?0:(historyPage-1)*historyPageSize,limit:wideClientFilter?100:historyPageSize,q:document.getElementById('history-search')?.value.trim()||'',user:document.getElementById('history-user')?.value||'',action:document.getElementById('history-action')?.value||'',from:start.toISOString(),to:end.toISOString()};
 }
 const historyGlobal=typeof window!=='undefined'?window:globalThis;
 const previousHistoryDataPartParams=historyGlobal.netopsGetDataPartParams;
 historyGlobal.netopsGetDataPartParams=part=>part==='audit'?historyRemoteParams():previousHistoryDataPartParams?.(part);
-async function loadHistoryPage(){const sequence=++historyLoadSequence;try{const params=historyRemoteParams();const data=await fetchDataPage('audit',params);if(sequence!==historyLoadSequence)return;const total=Number(data.total)||0;if(total>0&&Number(params.offset)>=total){historyPage=Math.max(1,Math.ceil(total/historyPageSize));return loadHistoryPage();}state.auditLog=Array.isArray(data.auditLog)?data.auditLog:[];if(Array.isArray(data.users)&&data.users.length)state.users=data.users;if(typeof _previousStateSaved!=='undefined'&&_previousStateSaved)_previousStateSaved.auditLog=cloneData(state.auditLog);window.netopsPageMeta=window.netopsPageMeta||{};window.netopsPageMeta.audit={total,offset:Number(params.offset)||0,limit:historyPageSize,stats:data.stats||{}};populateHistoryFilters();renderHistoryWindow();}catch(error){notify(describeSyncError(error),'err');}}
+async function loadHistoryPage(){const sequence=++historyLoadSequence;try{const params=historyRemoteParams();const data=await fetchDataPage('audit',params);if(sequence!==historyLoadSequence)return;const total=Number(data.total)||0;if(total>0&&Number(params.offset)>=total){historyPage=Math.max(1,Math.ceil(total/historyPageSize));return loadHistoryPage();}state.auditLog=Array.isArray(data.auditLog)?data.auditLog:[];if(Array.isArray(data.users)&&data.users.length)state.users=data.users;if(typeof _previousStateSaved!=='undefined'&&_previousStateSaved)_previousStateSaved.auditLog=cloneData(state.auditLog);window.netopsPageMeta=window.netopsPageMeta||{};window.netopsPageMeta.audit={total,offset:Number(params.offset)||0,limit:historyPageSize,stats:data.stats||{}};try{localStorage.setItem('netops_history_cache_v1',JSON.stringify({auditLog:state.auditLog,pageMeta:window.netopsPageMeta.audit}));}catch(_){}populateHistoryFilters();renderHistoryWindow();}catch(error){let restored=false;try{const raw=localStorage.getItem('netops_history_cache_v1');if(raw){const cached=JSON.parse(raw);if(cached&&Array.isArray(cached.auditLog)){state.auditLog=cached.auditLog;window.netopsPageMeta=window.netopsPageMeta||{};if(cached.pageMeta)window.netopsPageMeta.audit=cached.pageMeta;populateHistoryFilters();renderHistoryWindow();restored=true;}}}catch(_){}notify(restored?'Sin conexión. Mostrando último historial guardado.':describeSyncError(error),restored?'warn':'err');}}
 function resetHistoryPagination(){historyPage=1;void loadHistoryPage();}
 
 function isAttentionHistoryView() {
@@ -44,18 +45,17 @@ function historyRowBelongsToTechnician(row) {
 
 function historyRowBelongsToSupport(row) {
   const role = normalizeRole(row?.byRole || '');
-  if (role === 'administrador' || role === 'admin') return true;
+  if (role === 'soporte' || role === 'administrador' || role === 'admin') return true;
   const user = (state.users || []).find(u => u.id === row?.byId || u.username === row?.byUsername);
-  if (user && (user.role === 'administrador' || user.role === 'admin')) return true;
+  const uRole = normalizeRole(user?.role || '');
+  if (uRole === 'soporte' || uRole === 'administrador' || uRole === 'admin') return true;
   return false;
 }
 
 function isDetailCompletionOrResolution(row) {
   const text = normalizeName(String(row?.action || ''));
-  // Técnico completando un detalle
-  if (/completo|completó|termino|terminó|marco listo|marcó listo|marco detalle hecho|marcó detalle hecho/.test(text)) return true;
-  // Soporte resolviendo detalle de red
-  if (/resolvio|resolvió|solucion|resuelto/.test(text)) return true;
+  if (/complet|termin|marc.*listo|marc.*hecho/.test(text)) return true;
+  if (/resolv|solucion|resuelto|concl|cerr|confirm.*cierre|envi.*concluir/.test(text)) return true;
   return false;
 }
 
@@ -84,26 +84,22 @@ function historyViewerTechnicianAliases() {
 }
 
 function historyRowsForViewer() {
-  const rows = (state.auditLog || []).filter(row=>!historyRowBelongsToPrincipal(row));
+  const allRows = state.auditLog || [];
   if (isTechnicianHistoryView()) {
     const myAliases = historyViewerTechnicianAliases();
-    return rows.filter(row => {
+    return allRows.filter(row => {
+      if (isDetailCompletionOrResolution(row)) return true;
+      if (historyRowBelongsToPrincipal(row)) return false;
       const rowAliases = [row?.byId, row?.byUsername, row?.byName].map(normalizeName).filter(Boolean);
       return rowAliases.some(alias => myAliases.has(alias));
     });
   }
   if (isAttentionHistoryView()) {
-    // Atención a clientes solo ve cuando un técnico completa detalles y cuando soporte resuelve uno
-    return rows.filter(row => {
-      const isTech = historyRowBelongsToTechnician(row);
-      const isSupp = historyRowBelongsToSupport(row);
-      if (isTech && isDetailCompletionOrResolution(row)) return true;
-      if (isSupp && isDetailCompletionOrResolution(row)) return true;
-      return false;
-    });
+    // En historial para todos debe aparecer cuando se completan detalles (técnicos, soporte, admin o atención)
+    return allRows.filter(row => isDetailCompletionOrResolution(row));
   }
-  // Soporte / Administrador sigue teniendo acceso a todos
-  return rows;
+  // Soporte / Administrador ve todos los movimientos (y cualquier detalle completado)
+  return allRows.filter(row => !historyRowBelongsToPrincipal(row) || isDetailCompletionOrResolution(row));
 }
 
 function historyDateKey(value = new Date()) {
@@ -184,7 +180,7 @@ function populateHistoryFilters() {
   const actionSelect = document.getElementById('history-action');
   const currentUsers = new Map();
   historyUserDirectory = new Map();
-  (state.users || []).filter(user => !user.deletedAt && normalizeName(user.username||user.name)!=='abraham' && normalizeName(user.name)!=='abraham paula iglesias' && (!isAttentionHistoryView() || historyUserRole(user) === 'tecnico')).forEach(user => {
+  (state.users || []).filter(user => !user.deletedAt && (normalizeName(user.username||user.name)!=='abraham' && normalizeName(user.name)!=='abraham paula iglesias')).forEach(user => {
     const name = String(user.name || user.nombre || user.username || '').trim();
     const username = String(user.username || user.usuario || '').trim();
     const fingerprint = normalizeName(username || name);
@@ -200,7 +196,7 @@ function populateHistoryFilters() {
   });
   const users = [...currentUsers.values()].sort((a,b) => a.name.localeCompare(b.name));
   users.forEach(user => historyUserDirectory.set(user.key,user.aliases));
-  userSelect.innerHTML = `<option value="">${isAttentionHistoryView() ? 'Todos los técnicos' : 'Todos los usuarios'}</option>` + users.map(user => `<option value="${historyEscape(user.key)}">${historyEscape(user.name)}</option>`).join('');
+  userSelect.innerHTML = `<option value="">${isAttentionHistoryView() ? 'Todos los responsables' : 'Todos los usuarios'}</option>` + users.map(user => `<option value="${historyEscape(user.key)}">${historyEscape(user.name)}</option>`).join('');
 
   const actions = new Map([
     ['session-login','Inició sesión'],
@@ -279,7 +275,7 @@ function renderHistory(keepPage = false) {
     const date = new Date(row.at || row.createdAt || 0);
     const orderFolio = historyOrderFolio(row);
     const reference = orderFolio
-      ? `<span class="history-order-folio" title="Identificador interno: ${historyEscape(row.targetId || row.orderId)}">Orden ${historyEscape(orderFolio)}</span>`
+      ? `<a href="ordenes.html?orderId=${encodeURIComponent(row.orderId)}" class="history-order-folio" style="text-decoration:underline;cursor:pointer;" title="Abrir detalle y evidencias de ${historyEscape(orderFolio)}">Orden ${historyEscape(orderFolio)}</a>`
       : (row.targetId ? `<small>ID: ${historyEscape(row.targetId)}</small>` : '');
     return `<article class="history-row"><div class="history-time" data-label="Fecha y hora"><strong>${historyEscape(date.toLocaleDateString('es-MX',{day:'2-digit',month:'2-digit',year:'numeric'}))} ${historyEscape(date.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}))}</strong></div><div class="history-actor" data-label="Usuario"><strong>${historyEscape(row.byName || row.byUsername || 'Usuario')}</strong><small>${historyEscape(row.byUsername || row.byRole || '')}</small></div><div data-label="Acción"><span class="history-action-badge ${type}">${historyActionLabel(type)}</span></div><div class="history-target" data-label="Elemento"><strong>${historyEscape(row.targetType || 'Registro')}</strong><small>${historyEscape(row.targetName || '')}</small></div><div class="history-action-copy" data-label="Detalle"><strong>${historyEscape(row.action || 'Movimiento')}</strong>${reference}</div><strong class="history-row-menu" aria-hidden="true">⋮</strong></article>`;
   }).join('') : '<div class="analytics-empty">No hay movimientos que coincidan con estos filtros.</div>';
@@ -364,4 +360,16 @@ async function initHistoryPage() {
   }
   populateHistoryFilters();
   renderHistoryWindow();
+}
+
+function exportHistoryCsv() {
+  const rows = typeof getFilteredHistoryRows === 'function' ? getFilteredHistoryRows() : [];
+  const mapped = rows.map(row => [
+    row.at ? new Date(row.at).toLocaleString('es-MX') : '',
+    row.byName || row.byUsername || '',
+    historyActionLabel(row),
+    row.targetName || row.targetId || '',
+    row.detail || row.notes || ''
+  ]);
+  downloadCsvFile(`wifimex-historial-${document.getElementById('history-date')?.value || historyDateKey()}.csv`, ['Fecha y hora', 'Usuario', 'Acción', 'Elemento', 'Detalle'], mapped);
 }

@@ -7,7 +7,7 @@ console.log('--- TEST: Plan Assignment Menu Tabs & Header Chips with Unassign --
 const rootDir = path.resolve(__dirname, '..');
 const planificarHtml = fs.readFileSync(path.join(rootDir, 'public', 'planificar.html'), 'utf8');
 const planUiCss = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'css', 'plan-ui-v2.css'), 'utf8');
-const planificarJs = fs.readFileSync(path.join(rootDir, 'public', 'assets', 'js', 'planificar.js'), 'utf8');
+const planificarJs = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync((path.join(rootDir, 'public', 'assets', 'js', 'planificar.js')).replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // 1. HTML Verification
 console.log('1. Checking HTML structure for menu tabs and containers...');

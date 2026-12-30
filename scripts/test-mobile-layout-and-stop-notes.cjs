@@ -7,20 +7,16 @@ console.log('🧪 Iniciando verificación de correcciones móviles y sanitizaci�
 
 const baseDir = path.resolve(__dirname, '..');
 const cssTechDashboardPath = path.join(baseDir, 'public', 'assets', 'css', 'technician-dashboard.css');
-const cssTecnicoRutaPath = path.join(baseDir, 'public', 'assets', 'css', 'tecnico-ruta.css');
 const cssPlanUiPath = path.join(baseDir, 'public', 'assets', 'css', 'plan-ui-v2.css');
 const jsPresetRoutesPath = path.join(baseDir, 'public', 'assets', 'js', 'preset-routes.js');
 const jsPlanificarPath = path.join(baseDir, 'public', 'assets', 'js', 'planificar.js');
 
 // 1. Verificación de CSS
 const cssTechDashboard = fs.readFileSync(cssTechDashboardPath, 'utf8');
-const cssTecnicoRuta = fs.readFileSync(cssTecnicoRutaPath, 'utf8');
 const cssPlanUi = fs.readFileSync(cssPlanUiPath, 'utf8');
 
 console.log('1️⃣ Validando que la barra inferior móvil (.tech-bottom-nav) no tenga fuentes desbordantes (21px/24px) en los textos:');
 assert(!cssTechDashboard.includes('.tech-bottom-nav span{font-size:21px'), 'technician-dashboard.css no debe tener font-size:21px en tech-bottom-nav span');
-assert(!cssTecnicoRuta.includes('.tech-bottom-nav button span{font-size:24px'), 'tecnico-ruta.css no debe tener font-size:24px en tech-bottom-nav span');
-assert(!cssTecnicoRuta.includes('.tech-bottom-nav button span{font-size:21px'), 'tecnico-ruta.css no debe tener font-size:21px en tech-bottom-nav span');
 console.log('  ✅ Reglas de 21px/24px eliminadas correctamente de .tech-bottom-nav span.');
 
 console.log('2️⃣ Validando distribución de 3 columnas en la barra inferior (.tech-bottom-nav):');
@@ -78,7 +74,7 @@ console.log('  ✅ preset-routes.js resuelve nodos por town sin generar "undefin
 
 // 5. Verificación de getVisibleStopNotes en planificar.js
 console.log('5️⃣ Validando sanitización de notas con "undefined" en planificar.js:');
-const planificarCode = fs.readFileSync(jsPlanificarPath, 'utf8');
+const planificarCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(jsPlanificarPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // Extraer la función getVisibleStopNotes
 const fnMatch = planificarCode.match(/function getVisibleStopNotes\s*\([\s\S]*?\n\}/);

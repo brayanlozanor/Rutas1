@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const root = path.join(__dirname, '../public');
-const files = ['assets/js/api.js', 'assets/js/common.js', 'assets/js/preset-routes.js', 'assets/js/planificar.js'];
+const files = ['assets/js/api.js', 'assets/js/common.js', 'assets/js/preset-routes.js', 'assets/js/planificar.js', 'assets/js/planificar-plans.js', 'assets/js/planificar-maps-modals.js'];
 
 const any = () => new Proxy(function () {}, {
   get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'length' ? 0 : k === 'then' ? undefined : any()),

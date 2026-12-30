@@ -38,7 +38,7 @@ console.log('✓ Item 2 Passed: HTML structure contains scroll buttons and regis
 
 // 3. Test JS functionality in VM
 const planificarJsPath = path.join(__dirname, '../public/assets/js/planificar.js');
-const planificarCode = fs.readFileSync(planificarJsPath, 'utf8');
+const planificarCode = ["planificar.js","planificar-plans.js","planificar-maps-modals.js"].map(part => fs.readFileSync(planificarJsPath.replace(/planificar\.js$/, part), 'utf8')).join('\n');
 
 // Mock state and environment
 const mockState = {
@@ -132,7 +132,7 @@ const presetRoutesPath = path.join(__dirname, '../public/assets/js/preset-routes
 const presetRoutesCode = fs.readFileSync(presetRoutesPath, 'utf8');
 
 assert.ok(presetRoutesCode.includes("type: 'node'"), 'buildStopObject must create type: node for matched nodes');
-assert.ok(presetRoutesCode.includes("Registrado automáticamente desde catálogo de rutas"), 'buildStopObject must auto-register unknown pueblos');
+assert.ok(/registrado autom[aá]ticamente desde cat[aá]logo de rutas/i.test(presetRoutesCode), 'buildStopObject must auto-register unknown pueblos');
 
 console.log('✓ Item 4 & 5 Passed: GPS auto-healing and preset routes pueblo registration verified.');
 console.log('--- ALL WEEKLY PLANNER AND GENERAL PLAN STOP ACTION TESTS PASSED! ---');

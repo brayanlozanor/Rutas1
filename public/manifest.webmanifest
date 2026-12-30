@@ -1,0 +1,26 @@
+{
+  "name": "WiFiMex NetOps",
+  "short_name": "WiFiMex",
+  "description": "Sistema operativo de red, rutas técnicas, instalaciones y control de inventario WiFiMex.",
+  "start_url": "/login.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "es-MX",
+  "icons": [
+    {
+      "src": "/assets/brand/wifimex-network-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/brand/wifimex-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

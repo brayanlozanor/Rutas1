@@ -106,11 +106,12 @@ const plans = sandbox.state.weekPlan.__shared_plan__._generalPlans;
 assert(plans.length === 1, 'A new general plan must have been created');
 const createdPlan = plans[0];
 assert.strictEqual(createdPlan.name, 'Ruta Iguala - Xochimilco');
-assert.strictEqual(createdPlan.stops.length, 9, 'Must have 9 stops for Iguala - Xochimilco');
+assert.strictEqual(createdPlan.stops[0].name, 'WiFi-Mex', 'First stop must always enforce WiFi-Mex origin');
+assert.strictEqual(createdPlan.stops.length, 10, 'Must have 10 stops (WiFi-Mex origin + 9 stops for Iguala - Xochimilco)');
 
-// Verificar vinculación con antenas registradas (Tetelilla y Xilocintla)
-const tetelillaStop = createdPlan.stops.find(s => s.name === 'R59-Tetelilla');
-assert(tetelillaStop, 'Tetelilla must have matched registered equipment R59-Tetelilla');
+// Verificar vinculación con antenas/nodos registrados (Tetelilla)
+const tetelillaStop = createdPlan.stops.find(s => s.equipmentId === 'eq-tetelilla' || s.name === 'Tetelilla');
+assert(tetelillaStop, 'Tetelilla must have matched registered equipment eq-tetelilla');
 assert.strictEqual(tetelillaStop.equipmentId, 'eq-tetelilla');
 assert.strictEqual(tetelillaStop.lat, 18.10352);
 
